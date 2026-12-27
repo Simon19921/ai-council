@@ -74,6 +74,8 @@ Done so far:
 
 - Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it now waits in `ai-council/ci/tests.yml` (D24).
 
+- Step 9 (commit "v10: review a change as a diff"): `review [--base main...HEAD] [--focus ...]` / MCP `review_change` (D25). Tests: 63 pass.
+
 ### v10: next ideas, not done (in order of value)
 1. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).
 2. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).

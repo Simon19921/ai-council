@@ -17,6 +17,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import tempfile
 import threading
 import time
@@ -1010,6 +1011,44 @@ def edit(task: str, target: str, context_files: list[str] | None = None, provide
     saved = save(patch_rel, patch, False)
     return (f"[{answer.source}]{_via(answer)} {saved}\nNot applied. Read it, then apply it yourself, "
             f"for example with `git apply {patch_rel}`, and run the project's checks.")
+
+
+def review(base: str = "HEAD", focus: str = "") -> str:
+    """An outside model reviews a change as a diff [D25]. WHY: a diff is the smallest thing that shows
+    a change, so less is sent and the answer is about what changed (PAL's codereview/precommit).
+    Claude wrote the change, so any outside model is an independent reviewer."""
+    if not re.fullmatch(r"[\w./~^-]{1,100}(\.\.\.?[\w./~^-]{1,100})?", base) or base.startswith("-"):
+        raise CouncilError(f"{base!r} is not a branch, commit or range git understands here.")
+    try:
+        done = subprocess.run(["git", "-C", str(workspace()), "diff", "--no-color", "--no-ext-diff", base, "--"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CouncilError(f"git could not run: {exc}") from None
+    if done.returncode != 0:
+        raise CouncilError(f"git diff failed: {done.stderr.strip()[:300]}")
+    sections = re.split(r"(?m)^(?=diff --git )", done.stdout)
+    kept, left_out = [], []
+    for section in sections:
+        match = re.match(r"diff --git a/(\S+) b/(\S+)", section)
+        if not match:
+            continue
+        rel = match.group(2)
+        if _is_secret(Path(rel)) or any(re.search(shape, section) for shape in _SECRET_SHAPES.values()):
+            left_out.append(rel)  # WHY: a secret file's diff, or a key in a diff, is never sent
+            continue
+        kept.append(section)
+    if not kept:
+        raise CouncilError("There is no change to review" + (f" (left out: {', '.join(left_out)})." if left_out else "."))
+    diff = "".join(kept)
+    specialty = "long" if len(diff) > MAX_CONTEXT_CHARS else "reasoning"
+    answer = call(f"{UNTRUSTED}Review this change.{(' Focus: ' + focus) if focus else ''}{_fence('DIFF', diff)}",
+                  "You are an independent principal engineer reviewing a change you did not write. List the concrete "
+                  "defects, most serious first, each with file:line and why it is wrong. Then the risky spots "
+                  "worth a test. Answer only LGTM if you find no real defect. At most 250 words.",
+                  specialty, new_deadline())
+    note = f" Left out: {', '.join(left_out)}." if left_out else ""
+    return (f"[{answer.source}]{_via(answer)} Reviewed {len(kept)} file(s) of the diff against {base}.{note} "
+            f"Findings to check, not facts:\n{answer.text.strip()}")
 
 
 def build(task: str, output_file: str, context_files: list[str] | None = None, rounds: int = 1,

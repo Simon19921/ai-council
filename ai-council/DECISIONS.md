@@ -91,3 +91,7 @@ The `ai-council` subagent runs on Haiku, reads the council's long output and han
 ### D24. A ready test workflow, not switched on (v10, 2026-12-27)
 `ai-council/ci/tests.yml` runs the offline tests on Ubuntu and Windows, with Python 3.11 (the oldest supported) and 3.13. No key is used and nothing is sent. WHY: the owner's rule is never to merge with a failing check, and nothing had ever run on Windows.
 It was tried as `.github/workflows/tests.yml` on 2026-12-27, and GitHub didn't start the jobs in this private repository: "recent account payments have failed or your spending limit needs to be increased". A check that can't run would only show red on every pull request, so the file was moved out of `.github/workflows`. To switch it on once GitHub runs jobs here, move it back. That is the owner's decision, because it depends on his GitHub account.
+
+### D25. Review a change as a diff (v10, 2026-12-27)
+`review` (MCP `review_change`) sends `git diff` against `HEAD`, or against a range such as `main...HEAD`, to the reasoning chain (the long chain if it is large), and gets back defects with file:line. Claude wrote the change, so any outside model is an independent reviewer. The diff of a file that may hold secrets, and any section with what looks like a key, is left out and named. The base is checked before git runs, so it can't pass an option to git. Idea from PAL's codereview and precommit. **Limit:** git doesn't show new files until they are added.
+

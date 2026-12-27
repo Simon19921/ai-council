@@ -568,6 +568,26 @@ class CouncilTest(unittest.TestCase):
         self.refuses("Only Claude or you", core.edit, "x", "conftest.py")
         self.refuses("doesn't exist", core.edit, "x", "new.py")
 
+    @unittest.skipIf(subprocess.run(["git", "--version"], capture_output=True).returncode != 0, "needs git")
+    def test_v10_review_sends_the_diff_without_secrets(self):
+        git = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, check=True)
+        git("init", "-q")
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start")
+        (self.root / "app.py").write_text("x = 1\n")
+        (self.root / ".env.local").write_text("SECRET=1\n")
+        (self.root / "cfg.py").write_text("KEY = 'AKIA" + "A" * 16 + "'\n")
+        git("add", "-A")
+        self.server.answer = lambda *_: ok("app.py:1 - x should be 2")
+        text = core.review("HEAD")
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("+x = 1", sent)
+        self.assertNotIn("SECRET", sent)
+        self.assertNotIn("AKIA", sent)
+        self.assertIn("Left out: .env.local, cfg.py", text)
+        self.assertEqual(self.sent_to(), ["groq"])  # the reasoning chain: a known model from another maker
+        self.refuses("not a branch", core.review, "--output=/tmp/x")
+        self.refuses("not a branch", core.review, "HEAD; rm -rf /")
+
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")
         self.assertIn("fine", core.delegate("x"))
@@ -647,10 +667,10 @@ class CommandTest(unittest.TestCase):
         mcp = json.loads((merge / "mcp.json").read_text())
         self.assertIn("ai-council", mcp["mcpServers"])
         tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build",
-                 "scout_files", "propose_edit"}
+                 "scout_files", "propose_edit", "review_change"}
         rules = [r for group in settings["permissions"].values() for r in group]
         self.assertEqual({r.split("__")[-1] for r in rules if r.startswith("mcp__ai-council__")}, tools)
-        for command in ("test", "ask", "task", "build", "scout"):
+        for command in ("test", "ask", "task", "build", "scout", "review"):
             for python in ("python", "python3"):
                 self.assertIn(f"Bash({python} ai-council/council.py {command} *)", settings["permissions"]["ask"])
         mcp_text = (HERE / "council_mcp.py").read_text()

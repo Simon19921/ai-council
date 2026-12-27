@@ -93,6 +93,12 @@ def main() -> int:
     ask = commands.add_parser("ask", parents=[files], help="ask up to 3 models the same question")
     ask.add_argument("--specialties", nargs="+", metavar="NAME", help="reasoning, coding, fast, long")
     ask.add_argument("--merge", action="store_true", help="one more model merges the answers into one short text")
+    rev = commands.add_parser("review", help="an outside model reviews your uncommitted change, or a branch")
+    rev.add_argument("--base", default="HEAD", help="what to compare with, e.g. main...HEAD (default: uncommitted changes)")
+    rev.add_argument("--focus", default="", help="what to look at most, e.g. 'the date parsing'")
+    rev.add_argument("--workspace", metavar="FOLDER")
+    rev.add_argument("--no-train", action="store_true")
+    rev.add_argument("--report", action="store_true")
     scout = commands.add_parser("scout", parents=[files], help="a long-context model reads many files and "
                                 "points to the lines that answer the question")
     scout.add_argument("--glob", nargs="+", required=True, metavar="PATTERN", help="files to read, e.g. 'src/**/*.ts'")
@@ -126,7 +132,9 @@ def main() -> int:
         elif args.command == "test":
             print(core.test_provider(args.provider, args.specialty, args.model))
         else:
-            if args.command == "ask":
+            if args.command == "review":
+                result = core.review(args.base, args.focus)
+            elif args.command == "ask":
                 result = core.ask(_text(args.text), args.specialties, args.context, args.merge)
             elif args.command == "scout":
                 if args.context:

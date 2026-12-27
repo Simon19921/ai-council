@@ -20,6 +20,7 @@ Run from the repository root; `--help` shows every option. The MCP tools do the 
 | `… test groq` | One tiny question | 1 |
 | `… ask "…" --context a.py` | Up to 3 models answer the same question; `--merge` adds one that merges them | 1 to 4 |
 | `… task "…" --out new.py` | One model answers or drafts a file; the chain is chosen by itself | 1 |
+| `… review` (or `--base main...HEAD`) | Another maker's model reviews your change as a diff; new files need `git add` first | 1 |
 | `… task "…" --edit a.py` | One model proposes a change to an existing file as `a.py.ai-council.patch`, never applied | 1 |
 | `… build "…" --out new.py` | Draft, review by another model, fix | 2 or 3 (up to 7 with `--rounds 3`) |
 
@@ -91,7 +92,7 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `council_core.py` | All the logic, with Python's own library only |
 | `council_mcp.py` | Presents the same functions as MCP tools |
 | `requirements.txt` | The MCP library, only for those tools |
-| `tests/test_council.py` | 62 offline tests, against a small local web server |
+| `tests/test_council.py` | 63 offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
 | `ci/tests.yml` | A GitHub workflow for the offline tests on Linux and Windows, not switched on (D24) |

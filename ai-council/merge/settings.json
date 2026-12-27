@@ -16,6 +16,7 @@
       "mcp__ai-council__peer_review_build",
       "mcp__ai-council__scout_files",
       "mcp__ai-council__propose_edit",
+      "mcp__ai-council__review_change",
       "Bash(python ai-council/council.py test *)",
       "Bash(python ai-council/council.py ask *)",
       "Bash(python ai-council/council.py task *)",
@@ -25,7 +26,11 @@
       "Bash(python3 ai-council/council.py task *)",
       "Bash(python3 ai-council/council.py build *)",
       "Bash(python ai-council/council.py scout *)",
-      "Bash(python3 ai-council/council.py scout *)"
+      "Bash(python3 ai-council/council.py scout *)",
+      "Bash(python ai-council/council.py review *)",
+      "Bash(python ai-council/council.py review)",
+      "Bash(python3 ai-council/council.py review *)",
+      "Bash(python3 ai-council/council.py review)"
     ],
     "deny": [
       "Read(.env)",

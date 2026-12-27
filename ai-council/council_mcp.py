@@ -71,6 +71,13 @@ def delegate_task(prompt: str, specialty: str = "auto", output_file: str | None 
                                       allow_overwrite))
 
 
+@_tool(readOnlyHint=True, openWorldHint=True)
+def review_change(base: str = "HEAD", focus: str = "") -> str:
+    """An outside model reviews the uncommitted change (or base like "main...HEAD") as a diff and lists
+    defects with file:line. Diffs of files that may hold secrets are left out."""
+    return _run(lambda: core.review(base, focus))
+
+
 @_tool(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
 def propose_edit(task: str, file: str, context_files: list[str] | None = None, provider: str | None = None) -> str:
     """An outside model proposes a change to an existing file as FILE.ai-council.patch, never applied.
