@@ -43,7 +43,7 @@ The council's CLAUDE.md rule applies there: in a private repository, ask the own
 1. The owner: create the free keys and save them as network secrets with the placeholder variables (START-HERE.md section 2).
 2. Claude, after the owner's yes: one live test, `python ai-council/council.py test groq`, then `test gemini`.
 3. The owner: review and merge the draft pull request.
-4. Optional, not done: a GitHub workflow that runs the tests on each pull request.
+4. Done since (D24): a GitHub workflow that runs the tests on each pull request.
 
 ## Not verified (needs the owner's keys or computer)
 - No live request was made. First live test: `python ai-council/council.py test groq`, then `test gemini`.
@@ -72,7 +72,7 @@ Done so far:
 
 - Step 7 (commit "v10: edits as a patch"): `task --edit FILE` / MCP `propose_edit` saves the model's diff as `FILE.ai-council.patch`, never applied; refuses diffs of other files, non-diffs and self-running files (D23). Tests: 62 pass.
 
-- Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it now waits in `ai-council/ci/tests.yml` (D24).
+- Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it waited in `ai-council/ci/tests.yml`. Switched on since, in `.github/workflows/tests.yml` (D24).
 
 - Step 9 (commit "v10: review a change as a diff"): `review [--base main...HEAD] [--focus ...]` / MCP `review_change` (D25). Tests: 63 pass.
 
@@ -82,8 +82,42 @@ Done so far:
 
 ### v10: next ideas, not done (in order of value)
 1. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
-2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers and auto-merge are being added (D29).
+2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers read each pull request (D29).
 
 ### v10: what the owner does
-- Nothing is required. The optional keys are in START-HERE.md section 2b.
+- Nothing is required now. The rule on `main` was added on 2026-12-27: it requires **Claude approval** and the four `offline-tests` checks, so auto-merge can be used (D29).
+- **Renew the reviewers' Claude token when it expires.** It lasts one year from the day it was made, so until 2027-12-27 at the latest. Then reviews stop answering and nothing merges until you do this. It works on a phone, in the browser:
+
+1. Open [a new codespace for this project](https://codespaces.new/Simon19921/ai-council) (a small computer in the browser), tap **Create codespace**, and wait for the **Terminal** at the bottom.
+2. Paste this in the terminal and press Enter. It also records what is shown, because copying from the terminal doesn't work on a phone:
+   ```
+   script -q -c "npx -y @anthropic-ai/claude-code setup-token" /tmp/log.txt
+   ```
+3. Open the link it shows, sign in to Claude and approve. If the page gives a code, paste it in the terminal and press Enter.
+4. When the token has appeared, paste this whole block and press Enter. It puts only the token in a file, and should show about 108 characters:
+   ```
+   python3 -c '
+   import re
+   s=open("/tmp/log.txt",errors="ignore",newline="").read()
+   s=re.sub(r"\x1b\[\d*C"," ",s)
+   s=re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\r","",s)
+   t=re.findall(r"sk-ant-oat[\w-]+(?:\n *[\w-]+(?= *\n))*",s)
+   k=re.sub(r"\s","",t[-1]) if t else ""
+   open("/tmp/token.txt","w").write(k)
+   print("Characters:",len(k))
+   '
+   ```
+5. Open the file, then select all of it and copy it:
+   ```
+   code /tmp/token.txt
+   ```
+6. Open [the project's secrets](https://github.com/Simon19921/ai-council/settings/secrets/actions) and tap the pencil next to this name:
+   ```
+   CLAUDE_CODE_OAUTH_TOKEN
+   ```
+7. Paste the token as the new value and save. Never paste it in a chat.
+8. Open [your codespaces](https://github.com/codespaces), tap **⋯** next to the new one, then **Delete**. That also deletes the files that hold the token.
+
+Also good to know:
+- The optional keys are in START-HERE.md section 2b.
 - 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.

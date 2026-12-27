@@ -65,7 +65,7 @@ Ollama comes last in each, when turned on. The reviewer is never the service tha
 A `.env` file is **not** read. Keys belong in the environment, not in the repository's folder.
 
 ## What leaves the computer
-- Everything sent to a cloud model: the question, the files named, and in `build` the draft. On Google's free plan, Google may use it to improve its products and people may read it (not in the EEA, Switzerland or the UK); some of OpenRouter's models do the same. Groq's agreement says it doesn't train on what you send. Fine for public code. Not for private code without the owner's yes, and never for personal data.
+- Everything sent to a cloud model: the question, the files named, and in `build` the draft. On Google's free plan, Google may use it to improve its products and people may read it (not in the EEA, Switzerland or the UK); some of OpenRouter's models do the same. NVIDIA (which keeps content 30 days), Z.ai and perhaps Cohere may also use it to improve their models. `--no-train` leaves all of these out (D18). Groq's agreement says it doesn't train on what you send. Fine for public code. Not for private code without the owner's yes, and never for personal data.
 - **Blocked before sending:** files that usually hold secrets, and text that looks like a key. This catches common cases, not all of them.
 - **Ollama only** (`--provider ollama`): the council sends nothing outside. Claude Code itself still sends what it reads to Anthropic.
 
@@ -93,8 +93,9 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `council_core.py` | All the logic, with Python's own library only |
 | `council_mcp.py` | Presents the same functions as MCP tools |
 | `requirements.txt` | The MCP library, only for those tools |
-| `tests/test_council.py` | 72 offline tests, against a small local web server |
+| `tests/test_council.py` | The offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
 | `../.github/workflows/tests.yml` | The offline tests on Linux and Windows, at each pull request (D24) |
+| `../.github/workflows/claude-review.yml`, `claude-review-start.yml`, `../.github/claude-review.json` | The reviewers of pull requests, what starts them, and which ones look here (D29) |
 | `../.claude/skills/ai-council/SKILL.md` | Tells Claude when and how to use it |
