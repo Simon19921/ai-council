@@ -262,7 +262,7 @@ class CouncilTest(unittest.TestCase):
     def test_paths_that_are_refused(self):
         for rel in ("../out.py", "/etc/passwd", "", "a/../../b", ".env", ".env.local", ".git/config", "secrets/a.txt",
                     "cert.pem", "credentials.json", "secrets.json", ".aws/credentials", ".ssh/config",
-                    "terraform.tfstate", "cert.pem::$DATA", "cert.pem.", "service_account.json", "a\0b"):
+                    "terraform.tfstate", "cert.pem::$DATA", "cert.pem.", "service_account.json", "a\0b", "a\nb.py"):
             with self.subTest(rel), self.assertRaises(core.CouncilError):
                 core._resolve(rel)
         for rel in (".env.example", "src/secrets.py", "docs/keys.md", "./a.py"):

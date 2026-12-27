@@ -631,7 +631,8 @@ def _is_secret(path: Path) -> bool:
 def _resolve(rel: str) -> Path:
     given = Path(rel)
     # WHY ":" and endings: on Windows "cert.pem::$DATA" and "cert.pem." both open cert.pem.
-    if not rel.strip() or given.is_absolute() or ":" in rel or any(
+    # WHY control characters here: resolve() lets "a\0b" through with Python 3.13 on Windows.
+    if not rel.strip() or given.is_absolute() or ":" in rel or any(ord(c) < 32 for c in rel) or any(
             p != ".." and p.endswith((".", " ")) for p in given.parts):
         raise CouncilError(f"Use a plain relative path inside the repository, not {rel!r}.")
     root = workspace()
