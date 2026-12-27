@@ -65,7 +65,7 @@ Ollama comes last in each, when turned on. The reviewer is never the service tha
 A `.env` file is **not** read. Keys belong in the environment, not in the repository's folder.
 
 ## What leaves the computer
-- Everything sent to a cloud model: the question, the files named, and in `build` the draft. On Google's free plan, Google may use it to improve its products and people may read it (not in the EEA, Switzerland or the UK); some of OpenRouter's models do the same. Groq's agreement says it doesn't train on what you send. Fine for public code. Not for private code without the owner's yes, and never for personal data.
+- Everything sent to a cloud model: the question, the files named, and in `build` the draft. On Google's free plan, Google may use it to improve its products and people may read it (not in the EEA, Switzerland or the UK); some of OpenRouter's models do the same. NVIDIA (which keeps content 30 days), Z.ai and perhaps Cohere may also use it to improve their models. `--no-train` leaves all of these out (D18). Groq's agreement says it doesn't train on what you send. Fine for public code. Not for private code without the owner's yes, and never for personal data.
 - **Blocked before sending:** files that usually hold secrets, and text that looks like a key. This catches common cases, not all of them.
 - **Ollama only** (`--provider ollama`): the council sends nothing outside. Claude Code itself still sends what it reads to Anthropic.
 
