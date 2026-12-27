@@ -1,0 +1,12 @@
+{
+  "_why": "This repository's own copy of ai-council/merge/mcp.json. The ':-.' is required: Claude Code sets CLAUDE_PROJECT_DIR for the server, not for this file, so without a default the path stays as written and the server can't start. AI_COUNCIL_PYTHON is for computers where Python isn't called 'python' (set it to python3 or py). No key belongs here: this file is committed.",
+  "mcpServers": {
+    "ai-council": {
+      "command": "${AI_COUNCIL_PYTHON:-python}",
+      "args": [
+        "${CLAUDE_PROJECT_DIR:-.}/ai-council/council.py",
+        "mcp"
+      ]
+    }
+  }
+}

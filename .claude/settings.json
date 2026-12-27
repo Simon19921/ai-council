@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_why": "This repository's own copy of ai-council/merge/settings.json. 'allow' has only what sends nothing. 'ask' has what sends text to another company or uses quota, written for both 'python' and 'python3' because a rule matches the command as typed. 'deny' names each .env file: v7's '.env.*' also blocked .env.example, which Claude must be able to keep current. These rules guide Claude's own tools; they don't stop a program that opens a file by itself. Claude Code reads them only in a cloud session with ONE repository, or on your computer: project threads and sessions with several repositories ignore this file, so CLAUDE.md carries the same rule in words (D12).",
+  "permissions": {
+    "allow": [
+      "mcp__ai-council__council_status",
+      "Bash(python ai-council/council.py status)",
+      "Bash(python3 ai-council/council.py status)",
+      "Bash(python ai-council/council.py models *)",
+      "Bash(python3 ai-council/council.py models *)"
+    ],
+    "ask": [
+      "mcp__ai-council__council_test_provider",
+      "mcp__ai-council__ask_council_parallel",
+      "mcp__ai-council__delegate_task",
+      "mcp__ai-council__peer_review_build",
+      "mcp__ai-council__scout_files",
+      "mcp__ai-council__propose_edit",
+      "mcp__ai-council__review_change",
+      "Bash(python ai-council/council.py test *)",
+      "Bash(python ai-council/council.py ask *)",
+      "Bash(python ai-council/council.py task *)",
+      "Bash(python ai-council/council.py build *)",
+      "Bash(python3 ai-council/council.py test *)",
+      "Bash(python3 ai-council/council.py ask *)",
+      "Bash(python3 ai-council/council.py task *)",
+      "Bash(python3 ai-council/council.py build *)",
+      "Bash(python ai-council/council.py scout *)",
+      "Bash(python3 ai-council/council.py scout *)",
+      "Bash(python ai-council/council.py review *)",
+      "Bash(python ai-council/council.py review)",
+      "Bash(python3 ai-council/council.py review *)",
+      "Bash(python3 ai-council/council.py review)"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.*.local)",
+      "Read(**/secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)"
+    ]
+  }
+}
