@@ -1,0 +1,12 @@
+{
+  "about": "AI Council: a Python command line tool and MCP server that Claude Code uses to ask free AI models that are not Claude for advice or drafts. Its one user is the owner. What would hurt: sending a secret or private code to a service that may train on it, a request that costs money, writing over or running a file that a model drafted, or trusting a model's answer as an instruction.",
+  "reviewers": [
+    { "key": "results" },
+    { "key": "rules" },
+    { "key": "security", "files": "\\.py$|^\\.github/|^\\.claude/|\\.mcp\\.json$|merge/|requirements\\.txt$" },
+    { "key": "tests" },
+    { "key": "code-health" },
+    { "key": "claude-files", "files": "(^|/)CLAUDE\\.md$|^\\.claude/|^ai-council/merge/|^\\.github/claude-review|^\\.github/workflows/claude-" },
+    { "key": "delivery", "files": "^\\.github/|\\.mcp\\.json$|requirements\\.txt$" }
+  ]
+}

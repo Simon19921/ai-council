@@ -94,6 +94,7 @@ The `ai-council` subagent runs on Haiku, reads the council's long output and han
 ### D24. A ready test workflow, not switched on (v10, 2026-12-27)
 `ai-council/ci/tests.yml` runs the offline tests on Ubuntu and Windows, with Python 3.11 (the oldest supported) and 3.13. No key is used and nothing is sent. WHY: the owner's rule is never to merge with a failing check, and nothing had ever run on Windows.
 It was tried as `.github/workflows/tests.yml` on 2026-12-27, and GitHub didn't start the jobs in this private repository: "recent account payments have failed or your spending limit needs to be increased". A check that can't run would only show red on every pull request, so the file was moved out of `.github/workflows`. To switch it on once GitHub runs jobs here, move it back. That is the owner's decision, because it depends on his GitHub account.
+**Changed 2026-12-27:** switched on, in `.github/workflows/tests.yml`. The owner made the repository public, where GitHub's standard runners are free.
 
 ### D25. Review a change as a diff (v10, 2026-12-27)
 `review` (MCP `review_change`) sends `git diff` against `HEAD`, or against a range such as `main...HEAD`, to the reasoning chain (the long chain if it is large), and gets back defects with file:line. Claude wrote the change, so any outside model is an independent reviewer. The diff of a file that may hold secrets, and any section with what looks like a key, is left out and named. The base is checked before git runs, so it can't pass an option to git. Idea from PAL's codereview and precommit. **Limit:** git doesn't show new files until they are added.
@@ -115,3 +116,6 @@ An independent review of v10 proved seven faults by running them; all are fixed,
 - **Review:** each section's name is read whole from `diff --git a/NAME b/NAME`, where both names are equal with `--no-renames`. A name that can't be read that way is left out and listed. WHY: `x b/prod settings.env` was split into `x` and `prod` and sent (D25).
 - **Ledger:** deeply nested JSON raised RecursionError; it is now ignored like any broken file (D19).
 
+### D29. Public repository, with reviewers and auto-merge (2026-12-27)
+The owner asked for auto-merge and the reviewers of [claude-tools](https://github.com/Simon19921/claude-tools). GitHub's free plan has neither required checks nor auto-merge for a private repository, so the owner made this one public, after a search of the whole history found no key and nothing private. **So nothing private goes in a file, a commit or a pull request here.**
+`.github/claude-review.json` names seven of the shared reviewers; those for screens, accessibility, saved data and speed are left out, because this is a small command line tool. Auto-merge waits only for what a rule on `main` requires: without that rule it must not be used.
