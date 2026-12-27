@@ -68,7 +68,7 @@ Each service has a `may_train` flag: Google's free plan, OpenRouter, NVIDIA (kee
 **Not added:** Cerebras (needs a card), Mistral (no free API), Hugging Face (no free credits), Together, Fireworks, DeepSeek, Chutes, Novita (no lasting free tier), GitHub Models (retired 2026-07-30), Alibaba (bills after its free quota unless a setting is changed).
 **Not checked:** the new model names come from documentation; `council.py models NAME` lists what each service really offers. NVIDIA's and Cohere's free terms say "evaluation", "testing" or "not production": fine for a developer's second opinion, not for running an app.
 **Changed 2026-12-27, after the first live tests:**
-- **SambaNova left every chain.** A new key with no payment method got HTTP 402 `PAYMENT_METHOD_REQUIRED` (balance 0), so it isn't free, and with a card it would bill. The service stays in the code, but no chain uses it.
+- **SambaNova left every chain.** A new key with no payment method got HTTP 402 `PAYMENT_METHOD_REQUIRED` (balance 0), so it isn't free, and with a card it would bill. The service stays in the code, but no chain uses it, and it is refused unless `AI_COUNCIL_ALLOW_PAID=1` (D9).
 - **NVIDIA's models replaced.** `deepseek-v4-pro` answered HTTP 410 (end of life 2026-08-07) and `kimi-k2-thinking` is no longer listed. `qwen/qwen4-35b-a3b` (coding, reasoning) and `nvidia/nemotron-3.5-lightning-30b-a3b` (fast) both answered. Kimi K3.1 Pro, GLM-5.3 Flash and MiniMax M3.1 Flash were listed but took too long, and Nemotron 3 Ultra answered 404. One "OK" shows a model answers, not how good it is.
 
 ### D19. Rest a model after a 429 (v10, 2026-12-27)

@@ -4,13 +4,13 @@ The owner asked for more free models, routing without being told what goes where
 
 | Need | v10 |
 |---|---|
-| More free requests | Five more free services, none needing a card (D18) |
+| More free requests | Four more free services, none needing a card; a fifth, SambaNova, stopped being free (D18) |
 | Private code | `--no-train` uses only services that don't keep or train on what is sent (D18) |
 | No lost requests | A model that said 429 rests until it may answer (D19) |
 | No telling it what to send where | `auto` picks the chain from the size and the words, and says why (D20); the skill is a "need → command" table |
 | Fewer Claude tokens | `scout`, `--report`, `ask --merge` (D21), and the Haiku `ai-council` subagent (D22) |
 
-**Not verified:** no live request (no keys were in reach); the new model names come from documentation, so run `models NAME` once per new key; Groq's, NVIDIA's, Z.ai's and SambaNova's free numbers aren't published; whether every cloud session loads `.claude/agents`.
+**Not verified when v10 was written** (first live tests: D18): no live request (no keys were in reach); the new model names come from documentation, so run `models NAME` once per new key; Groq's, NVIDIA's, Z.ai's and SambaNova's free numbers aren't published; whether every cloud session loads `.claude/agents`.
 
 ---
 

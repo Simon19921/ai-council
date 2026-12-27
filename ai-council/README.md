@@ -49,10 +49,10 @@ Ollama comes last in each, when turned on. The reviewer is never the service tha
 |---|---|---|
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | none | Turns each service on |
 | `AI_COUNCIL_CHAIN_CODING`, `_REASONING`, `_FAST` | table above | Replaces a whole chain, for example `gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b` |
-| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter and Z.ai models |
+| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter and Z.ai models, and SambaNova, which has no free ones |
 | `AI_COUNCIL_OPENROUTER_FREE` | empty | Up to 3 free OpenRouter models, comma-separated, each ending in `:free`, tried in order in one request before the random free router (D27). `models openrouter` lists the free ones |
 | `AI_COUNCIL_TIMEOUT_SECONDS`, `AI_COUNCIL_TOTAL_SECONDS` | 120, 300 | Longest wait for one request, and for a whole command |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `ZAI_API_KEY`, `SAMBANOVA_API_KEY`, `COHERE_API_KEY` | none | The optional services (v10). Cloudflare also needs its account id, which is not a secret |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `ZAI_API_KEY`, `SAMBANOVA_API_KEY`, `COHERE_API_KEY` | none | The optional services (v10). Cloudflare also needs its account id, which is not a secret. SambaNova now costs money, so it is refused unless `AI_COUNCIL_ALLOW_PAID=1` |
 | `AI_COUNCIL_NO_TRAIN` | off | `1` leaves out services that may keep or train on what is sent. Same as `--no-train` |
 | `AI_COUNCIL_STATE`, `AI_COUNCIL_REPORTS` | `~/.ai-council/state.json`, `~/.ai-council/reports` | Where the request counts and rests, and the full reports, are kept |
 | `AI_COUNCIL_WORKSPACE` | the repository holding `ai-council` | The project whose files may be sent and written. Same as `--workspace`. Not the home folder or a whole disk [D17] |

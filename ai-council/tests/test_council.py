@@ -89,7 +89,7 @@ class CouncilTest(unittest.TestCase):
         for p in (patch.object(core, "PROVIDERS", fake),
                   patch.dict(os.environ, {**clean, **KEYS, "AI_COUNCIL_WORKSPACE": str(self.root),
                                           "AI_COUNCIL_STATE": str(self.root.parent / f"{self.root.name}.state.json"),
-                                          "NO_PROXY": "127.0.0.1"}, clear=True)):
+                                          "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -448,6 +448,17 @@ class CouncilTest(unittest.TestCase):
         self.refuses("paid model", core.delegate, "x", provider="zai", model="GLM-5")
         core.delegate("x", provider="zai", model="GLM-4.7-Flash")
         self.assertEqual(self.server.seen[-1][2]["Authorization"], "Bearer z-test-key")
+
+    def test_sambanova_costs_money_so_nothing_reaches_it_by_itself(self):
+        for name, chain in core.DEFAULT_CHAINS.items():
+            with self.subTest(name):
+                self.assertFalse([entry for entry in chain if entry.startswith("sambanova/")])
+        os.environ["SAMBANOVA_API_KEY"] = "s-test-key"
+        self.refuses("paid model", core.delegate, "x", provider="sambanova", model="GLM-5.3")
+        self.assertEqual(self.sent_to(), [])
+        os.environ["AI_COUNCIL_ALLOW_PAID"] = "1"
+        core.delegate("x", provider="sambanova", model="GLM-5.3")
+        self.assertEqual(self.sent_to(), ["sambanova"])
 
     def test_v10_cloudflare_account_goes_into_the_address_safely(self):
         base = core.PROVIDERS["cloudflare"].base_url

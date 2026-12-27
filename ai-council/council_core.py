@@ -105,7 +105,7 @@ class Provider:
 # included, which cuts drafts and reviews short. So the answer may use 4,000 tokens, and the
 # question at most 12,000 characters (about 4,000 tokens). A longer prompt is skipped there.
 #
-# WHY these five were added in v10 [D18] (official pages read 2026-12-27; all free with no card):
+# WHY these five were added in v10 [D18] (official pages read 2026-12-27; all but SambaNova free with no card):
 # - cloudflare: 10,000 "neurons" a day, then requests fail instead of billing; doesn't train or keep
 #   what is sent. Its address holds the account id (CLOUDFLARE_ACCOUNT_ID).
 # - nvidia: free trial "for internal testing and evaluation", may keep content 30 days and use it to
@@ -127,7 +127,8 @@ PROVIDERS = {
     "nvidia": Provider("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 60_000, 8_000),
     "zai": Provider("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", 60_000, 8_000,
                     free_models=r"glm-[0-9.]+v?-flash"),
-    "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False),
+    "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False,
+                          free_models=r"(?!)"),  # matches nothing: no model is free there
     "cohere": Provider("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30_000, 4_000),
     "ollama": Provider("http://localhost:11434/v1", may_train=False),
 }
@@ -142,8 +143,8 @@ PROVIDERS = {
 # - Ollama is last, and only when turned on: slow, but it needs no quota.
 # v10: the new services come after the ones that worked in v9, so nothing changes for a key
 # that was already set. A service without a key is skipped with no request. Their model names come
-# from their pages; only NVIDIA's have been tried (2026-12-27): `council.py models` lists what each
-# one really offers.
+# from their pages; only NVIDIA's and Cloudflare's Qwen have been tried (2026-12-27): `council.py models`
+# lists what each one really offers.
 DEFAULT_CHAINS = {
     "coding": ["gemini/gemini-3.8-flash", "groq/openai/gpt-oss-120b", "nvidia/qwen/qwen4-35b-a3b",
                "zai/GLM-4.7-Flash", "cloudflare/@cf/qwen/qwen3.8-27b",
@@ -250,8 +251,8 @@ def not_usable(provider: str, model: str) -> str:
         return "its free plan may keep or train on what is sent (--no-train is on)"
     if not _on("AI_COUNCIL_ALLOW_PAID") and _is_paid(provider, model):
         # WHY: with credits on the account, a mistyped model name would spend real money.
-        free = "':free' models" if provider == "openrouter" else "names like GLM-4.7-Flash"
-        return f"{model} is a paid model (only {free} are allowed here)"
+        free = {"openrouter": "only ':free' models", "zai": "only names like GLM-4.7-Flash"}.get(provider, "none")
+        return f"{model} is a paid model ({free} are allowed here)"
     return ""
 
 
