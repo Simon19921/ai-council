@@ -77,7 +77,8 @@ Done so far:
 - Step 9 (commit "v10: review a change as a diff"): `review [--base main...HEAD] [--focus ...]` / MCP `review_change` (D25). Tests: 63 pass.
 
 - Step 10 (commits "v10: fixes from the independent review" and "one test per safety layer"): seven faults the review proved, fixed with tests (D26), including the MCP tool layer with a stand-in library. Each layer was broken on purpose and a test caught it; only `--no-renames` survives alone, because the old-name check behind it catches the same leak.
-- Step 11 (commit "v10: free models first in models, OpenRouter picks"): `models NAME` lists free models first and counts the paid ones; `AI_COUNCIL_OPENROUTER_FREE` names up to 3 free OpenRouter models tried in one request (D27). Tests: 71 pass.
+- Step 11 (commit "v10: free models first in models, OpenRouter picks"): `models NAME` lists free models first and counts the paid ones; `AI_COUNCIL_OPENROUTER_FREE` names up to 3 free OpenRouter models tried in one request (D27).
+- Step 12 (commit "v10: fixes from the second review"): a second independent review proved three smaller faults, now fixed with a test: a patch with bare names (`--- sub/x.py`) would have changed the top-level `x.py`, so only `a/` and `b/` names pass; a file name with " b/" and a space could hide a secret file in `review`, so the name is now read whole and an unreadable one is left out; deeply nested `state.json` crashed, now ignored. Tests: 72 pass.
 
 ### v10: next ideas, not done (in order of value)
 1. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).

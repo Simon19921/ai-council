@@ -671,11 +671,25 @@ class CouncilTest(unittest.TestCase):
         self.refuses("not a change", core._check_patch,
                      "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-x = 1\nGIT binary patch\n+x = 2\n", "a.py")
         renamed = "diff --git a/.env b/notes.txt\nsimilarity index 90%\nrename from .env\nrename to notes.txt\n-A=1\n"
-        self.assertEqual(core._review_sections(renamed), ([], ["notes.txt"]))
+        kept, left_out = core._review_sections(renamed)
+        self.assertEqual((kept, len(left_out)), ([], 1))
         (self.root / ".somerc").write_text("token=plain")
         (self.root / "main.py").write_text("x = 1")
         core.scout("where?", ["*"])
         self.assertNotIn("token=plain", self.server.seen[0][1]["messages"][1]["content"])
+
+    def test_v10_second_review_findings(self):
+        self.refuses("names another file", core._check_patch,
+                     "--- sub/x.py\n+++ sub/x.py\n@@ -1 +1 @@\n-a\n+b\n", "sub/x.py")
+        self.refuses("names another file", core._check_patch,
+                     "--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+b\n", "a.py")
+        core._check_patch("--- a/sub/x.py\n+++ b/sub/x.py\n@@ -1 +1 @@\n-a\n+b\n", "sub/x.py")
+        spaced = "diff --git a/x b/prod settings.env b/x b/prod settings.env\n--- a/x\n+DB_PASSWORD=hunter2\n"
+        self.assertEqual(core._review_sections(spaced), ([], ["x b/prod settings.env"]))
+        odd = 'diff --git "a/x\\ty" "b/x\\ty"\n+A=1\n'
+        self.assertEqual(core._review_sections(odd)[0], [])
+        Path(os.environ["AI_COUNCIL_STATE"]).write_text("[" * 200_000)
+        self.assertEqual(core.cooling("groq/x"), 0.0)
 
     def test_v10_review_findings_strange_ledger_is_ignored(self):
         for bad in ('{"cooldown": []}', '{"used": []}', '{"cooldown": {"groq/openai/gpt-oss-120b": 1e300}}', "[]"):

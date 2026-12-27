@@ -393,7 +393,7 @@ def _load_state() -> dict:
     """WHY so careful: a file that was cut short or edited by hand must never stop a request."""
     try:
         data = json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # RecursionError: deeply nested JSON
         return {}
     if not isinstance(data, dict):
         return {}
@@ -1036,7 +1036,8 @@ def _check_patch(patch: str, rel: str) -> None:
     `git apply` would carry them out. v10's first check read only the ---/+++ lines and let a
     rename to conftest.py through (found by the review of v10)."""
     want = Path(rel).as_posix()
-    names = {want, f"a/{want}", f"b/{want}"}
+    # WHY only "a/" and "b/" names: `git apply` drops the first folder of each name, so a bare
+    # "--- sub/x.py" would change x.py at the top instead (found by the second review of v10).
     lines = patch.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -1052,7 +1053,7 @@ def _check_patch(patch: str, rel: str) -> None:
             if not re.fullmatch(r"index [0-9a-f]{4,64}\.\.[0-9a-f]{4,64}( 100644| 100755)?", line):
                 raise refuse("it changes a file's mode")
         elif line.startswith(("--- ", "+++ ")):
-            if line[4:].split("\t")[0].strip() not in names:
+            if line[4:].split("\t")[0].strip() != ("a/" if line[0] == "-" else "b/") + want:
                 raise refuse(f"it names another file: {line[4:120]}")
         elif line.startswith("@@ "):
             match = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)
@@ -1146,11 +1147,17 @@ def _review_sections(diff: str) -> tuple[list[str], list[str]]:
     """The diff's per-file sections that may be sent, and the names left out."""
     kept, left_out = [], []
     for section in re.split(r"(?m)^(?=diff --git )", diff):
-        match = re.match(r"diff --git a/(\S+) b/(\S+)", section)
-        if not match:
+        first = section.split("\n", 1)[0]
+        if not first.startswith("diff --git "):
             continue
-        rel = match.group(2)
-        if (_is_secret(Path(match.group(1))) or _is_secret(Path(rel))
+        # WHY the same name twice: with --no-renames both names are equal, and a name with a space
+        # (such as "x b/prod settings.env") can't be split wrongly. Anything else is left out.
+        match = re.fullmatch(r"diff --git a/(.+) b/\1", first)
+        if not match:
+            left_out.append(first[11:80] + " (name could not be read)")
+            continue
+        rel = match.group(1)
+        if (_is_secret(Path(rel))
                 or any(re.search(shape, section) for shape in _SECRET_SHAPES.values())):
             left_out.append(rel)  # WHY: a secret file's diff, or a key in a diff, is never sent
             continue

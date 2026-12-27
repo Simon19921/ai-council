@@ -107,3 +107,8 @@ An independent review of v10 proved seven faults by running them; all are fixed,
 ### D27. Choosing free OpenRouter models (2026-12-27)
 `openrouter/free` picks a random free model. OpenRouter's own page says a `models` list is tried in order within one request and "Requests are priced using the model that was ultimately used", and "To keep a request free, list only `:free` models" (https://openrouter.ai/docs/guides/routing/model-fallbacks, read 2026-12-27). So `AI_COUNCIL_OPENROUTER_FREE` may name up to 3 models; any name not ending in `:free` is dropped, and `openrouter/free` always stays last. WHY: a known good model first, without spending one of the 50 daily requests per try. `models openrouter` shows the free names to pick from.
 
+### D28. What the second review of v10 changed (2026-12-27)
+- **Patches:** headers must read `--- a/FILE` and `+++ b/FILE`. WHY: `git apply` drops the first folder of each name, so `--- sub/x.py` changed `x.py` at the top, and `/dev/null` would create a file (D23).
+- **Review:** each section's name is read whole from `diff --git a/NAME b/NAME`, where both names are equal with `--no-renames`. A name that can't be read that way is left out and listed. WHY: `x b/prod settings.env` was split into `x` and `prod` and sent (D25).
+- **Ledger:** deeply nested JSON raised RecursionError; it is now ignored like any broken file (D19).
+
