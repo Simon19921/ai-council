@@ -93,8 +93,9 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `council_core.py` | All the logic, with Python's own library only |
 | `council_mcp.py` | Presents the same functions as MCP tools |
 | `requirements.txt` | The MCP library, only for those tools |
-| `tests/test_council.py` | 72 offline tests, against a small local web server |
+| `tests/test_council.py` | The offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
 | `../.github/workflows/tests.yml` | The offline tests on Linux and Windows, at each pull request (D24) |
+| `../.github/workflows/claude-review.yml`, `claude-review-start.yml`, `../.github/claude-review.json` | The reviewers of pull requests, what starts them, and which ones look here (D29) |
 | `../.claude/skills/ai-council/SKILL.md` | Tells Claude when and how to use it |

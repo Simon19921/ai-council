@@ -43,7 +43,7 @@ The council's CLAUDE.md rule applies there: in a private repository, ask the own
 1. The owner: create the free keys and save them as network secrets with the placeholder variables (START-HERE.md section 2).
 2. Claude, after the owner's yes: one live test, `python ai-council/council.py test groq`, then `test gemini`.
 3. The owner: review and merge the draft pull request.
-4. Optional, not done: a GitHub workflow that runs the tests on each pull request.
+4. Done since (D24): a GitHub workflow that runs the tests on each pull request.
 
 ## Not verified (needs the owner's keys or computer)
 - No live request was made. First live test: `python ai-council/council.py test groq`, then `test gemini`.
@@ -72,7 +72,7 @@ Done so far:
 
 - Step 7 (commit "v10: edits as a patch"): `task --edit FILE` / MCP `propose_edit` saves the model's diff as `FILE.ai-council.patch`, never applied; refuses diffs of other files, non-diffs and self-running files (D23). Tests: 62 pass.
 
-- Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it now waits in `ai-council/ci/tests.yml` (D24).
+- Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it waited in `ai-council/ci/tests.yml`. Switched on since, in `.github/workflows/tests.yml` (D24).
 
 - Step 9 (commit "v10: review a change as a diff"): `review [--base main...HEAD] [--focus ...]` / MCP `review_change` (D25). Tests: 63 pass.
 
@@ -85,6 +85,34 @@ Done so far:
 2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers read each pull request (D29).
 
 ### v10: what the owner does
-- **One rule on `main`, once the first review has run:** require the status **Claude approval** and the four `offline-tests` checks. Until then auto-merge would not wait for them, so it is not used (D29).
+- **Add one rule on `main`** (the first review has run, so it can be done now). WHY: without it, auto-merge would not wait for the review and the tests, so it is not used until then (D29).
+  Auto-merge itself is already allowed in the repository's settings.
+
+1. Open [a new rule for this repository](https://github.com/Simon19921/ai-council/settings/rules/new?target=branch).
+2. In **Ruleset Name**, enter:
+   ```
+   main
+   ```
+3. Set **Enforcement status** to **Active**.
+4. Under **Target branches**, tap **Add target**, then **Include default branch**.
+5. Under **Rules**, tick **Require status checks to pass**, then tap **Add checks**. Add these five, one at a time. If GitHub shows where a check comes from, choose **GitHub Actions**.
+   ```
+   Claude approval
+   ```
+   ```
+   offline-tests (ubuntu-latest, 3.11)
+   ```
+   ```
+   offline-tests (ubuntu-latest, 3.13)
+   ```
+   ```
+   offline-tests (windows-latest, 3.11)
+   ```
+   ```
+   offline-tests (windows-latest, 3.13)
+   ```
+6. Leave the other choices as they are, and tap **Create** at the bottom.
+
+Also good to know:
 - The optional keys are in START-HERE.md section 2b.
 - 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.
