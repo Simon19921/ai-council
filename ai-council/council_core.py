@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -27,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-VERSION = "9"
+VERSION = "10"
 
 
 class CouncilError(Exception):
@@ -73,17 +74,43 @@ class Provider:
     key_env: str = ""
     max_prompt_chars: int = MAX_PROMPT_CHARS
     max_answer_tokens: int = 0   # 0 = the service's own default
+    # WHY [D18]: the free plans of some services may keep what is sent, show it to people or train
+    # on it. `--no-train` (AI_COUNCIL_NO_TRAIN=1) leaves those out, for private code. A service
+    # whose page doesn't say counts as one that may.
+    may_train: bool = True
+    # A second variable the address needs (Cloudflare puts the account id in the URL).
+    url_env: str = ""
+    # Only model names matching this are free; others need AI_COUNCIL_ALLOW_PAID [D9].
+    free_models: str = ""
 
 
 # WHY Groq has its own limits [D15]: its page gives 8,000 tokens a MINUTE for the gpt-oss models,
 # question and answer together, and a default answer of only 1,024 tokens, hidden reasoning
 # included, which cuts drafts and reviews short. So the answer may use 4,000 tokens, and the
 # question at most 12,000 characters (about 4,000 tokens). A longer prompt is skipped there.
+#
+# WHY these five were added in v10 [D18] (official pages read 2026-12-27; all free with no card):
+# - cloudflare: 10,000 "neurons" a day, then requests fail instead of billing; doesn't train or keep
+#   what is sent. Its address holds the account id (CLOUDFLARE_ACCOUNT_ID).
+# - nvidia: free trial "for internal testing and evaluation", may keep content 30 days and use it to
+#   improve its models: public code only.
+# - zai: the GLM "Flash" models are priced Free; other GLM models cost money, so only "*flash*" names.
+# - sambanova: free while no payment method is linked; uses content only to provide the service.
+# - cohere: trial keys, 1,000 calls a MONTH and not for production: a last resort.
+# Not added: Cerebras (card needed), Mistral (no free API), Hugging Face (no free credits),
+# Together, Fireworks, DeepSeek (paid), GitHub Models (retired 2026-07-30), Alibaba (bills
+# after its quota unless a setting is changed).
 PROVIDERS = {
     "gemini": Provider("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
-    "groq": Provider("https://api.groq.com/openai/v1", "GROQ_API_KEY", 12_000, 4_000),
+    "groq": Provider("https://api.groq.com/openai/v1", "GROQ_API_KEY", 12_000, 4_000, may_train=False),
     "openrouter": Provider("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-    "ollama": Provider("http://localhost:11434/v1"),
+    "cloudflare": Provider("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1", "CLOUDFLARE_API_TOKEN",
+                           24_000, 4_000, may_train=False, url_env="CLOUDFLARE_ACCOUNT_ID"),
+    "nvidia": Provider("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 60_000, 8_000),
+    "zai": Provider("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", 60_000, 8_000, free_models="flash"),
+    "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False),
+    "cohere": Provider("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30_000, 4_000),
+    "ollama": Provider("http://localhost:11434/v1", may_train=False),
 }
 
 # WHY these orders [D5]. Checked 2026-12-26; model names change often.
@@ -94,10 +121,18 @@ PROVIDERS = {
 #   provider to the end, so Gemini never reviews a Gemini draft while another is ready.
 # - fast: small models with larger free quotas.
 # - Ollama is last, and only when turned on: slow, but it needs no quota.
+# v10: the new services come after the ones that worked in v9, so nothing changes for a key
+# that was already set. A service without a key is skipped with no request. Their model names come
+# from their pages and are not yet tried: `council.py models` lists what each one really offers.
 DEFAULT_CHAINS = {
-    "coding": ["gemini/gemini-3.8-flash", "groq/openai/gpt-oss-120b", "openrouter/openrouter/free", "ollama/"],
-    "reasoning": ["groq/openai/gpt-oss-120b", "gemini/gemini-3.8-flash", "openrouter/openrouter/free", "ollama/"],
-    "fast": ["groq/openai/gpt-oss-20b", "gemini/gemini-3.5-flash-lite", "openrouter/openrouter/free", "ollama/"],
+    "coding": ["gemini/gemini-3.8-flash", "groq/openai/gpt-oss-120b", "nvidia/deepseek-ai/deepseek-v4-pro",
+               "zai/GLM-4.7-Flash", "cloudflare/@cf/qwen/qwen3.8-27b", "sambanova/GLM-5.3",
+               "openrouter/openrouter/free", "cohere/command-a-plus-05-2026", "ollama/"],
+    "reasoning": ["groq/openai/gpt-oss-120b", "gemini/gemini-3.8-flash", "nvidia/moonshotai/kimi-k2-thinking",
+                  "sambanova/GLM-5.3", "zai/GLM-4.7-Flash", "cloudflare/@cf/openai/gpt-oss-120b",
+                  "openrouter/openrouter/free", "cohere/command-a-plus-05-2026", "ollama/"],
+    "fast": ["groq/openai/gpt-oss-20b", "gemini/gemini-3.5-flash-lite", "cloudflare/@cf/qwen/qwen3.8-27b",
+             "zai/GLM-4.5-Flash", "sambanova/MiniMax-M3.1-Flash", "openrouter/openrouter/free", "ollama/"],
 }
 DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:7b"
 
@@ -156,12 +191,19 @@ def not_usable(provider: str, model: str) -> str:
         except CouncilError as exc:
             return str(exc)  # a wrong local address must not stop the cloud services
         return ""
-    if not os.getenv(PROVIDERS[provider].key_env, "").strip():
-        return f"{PROVIDERS[provider].key_env} is not set"
-    if provider == "openrouter" and not (model == "openrouter/free" or model.endswith(":free")):
-        if not _on("AI_COUNCIL_ALLOW_PAID"):
-            # WHY: with credits on the account, a mistyped model name would spend real money.
+    spec = PROVIDERS[provider]
+    if not os.getenv(spec.key_env, "").strip():
+        return f"{spec.key_env} is not set"
+    if spec.url_env and not os.getenv(spec.url_env, "").strip():
+        return f"{spec.url_env} is not set"
+    if spec.may_train and _on("AI_COUNCIL_NO_TRAIN"):
+        return "its free plan may keep or train on what is sent (--no-train is on)"
+    if not _on("AI_COUNCIL_ALLOW_PAID"):
+        # WHY: with credits on the account, a mistyped model name would spend real money.
+        if provider == "openrouter" and not (model == "openrouter/free" or model.endswith(":free")):
             return f"{model} is a paid model (only ':free' models are allowed)"
+        if spec.free_models and spec.free_models not in model.lower():
+            return f"{model} is a paid model (only '{spec.free_models}' models are free here)"
     return ""
 
 
@@ -216,9 +258,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _post(provider: str, payload: dict, deadline: float) -> dict:
+def _request(provider: str, path: str, payload: dict | None, deadline: float) -> tuple[dict, dict]:
+    """One request. POST with a payload, GET without one. Returns the answer and its headers."""
     local = provider == "ollama"
-    base = _ollama_url() if local else PROVIDERS[provider].base_url
+    spec = PROVIDERS[provider]
+    base = _ollama_url() if local else spec.base_url
+    if spec.url_env:
+        part = os.getenv(spec.url_env, "").strip()
+        if not re.fullmatch(r"[0-9A-Za-z_-]{1,64}", part):
+            # WHY: this text goes into the address; anything else could send the request elsewhere.
+            raise ProviderError(f"{spec.url_env} must be letters and digits only")
+        base = base.replace("{account}", part)
     # WHY a User-Agent: some services refuse Python's default one.
     headers = {"Content-Type": "application/json", "User-Agent": f"ai-council/{VERSION}"}
     key = "" if local else _key(provider)
@@ -226,8 +276,9 @@ def _post(provider: str, payload: dict, deadline: float) -> dict:
         headers["Authorization"] = "Bearer " + key
     # WHY no proxy for Ollama: a system proxy would take the "local" request off the computer.
     handlers = [_NoRedirect(), *([urllib.request.ProxyHandler({})] if local else [])]
-    request = urllib.request.Request(base.rstrip("/") + "/chat/completions",
-                                     data=json.dumps(payload).encode(), headers=headers, method="POST")
+    request = urllib.request.Request(base.rstrip("/") + path, headers=headers,
+                                     data=None if payload is None else json.dumps(payload).encode(),
+                                     method="GET" if payload is None else "POST")
     try:
         with urllib.request.build_opener(*handlers).open(
                 request, timeout=max(0.1, deadline - time.monotonic())) as response:
@@ -240,6 +291,7 @@ def _post(provider: str, payload: dict, deadline: float) -> dict:
                     raise ProviderError("answer too large")
                 if time.monotonic() > deadline:
                     raise ProviderError("took too long")
+            reply_headers = {k.lower(): v for k, v in response.headers.items()}
         data = json.loads(body)
     except urllib.error.HTTPError as exc:
         with exc:
@@ -259,7 +311,81 @@ def _post(provider: str, payload: dict, deadline: float) -> dict:
         raise ProviderError("answer is not valid JSON") from None
     if not isinstance(data, dict):
         raise ProviderError("answer has an unexpected form")
-    return data
+    return data, reply_headers
+
+
+# --- Quota ledger and cooldowns [D19] -----------------------------------------------------
+# WHY: free quotas are tiny, and OpenRouter counts failed requests. v9 asked a service again right
+# after it had said "429, come back later", and spent a request each time. Now a model that said
+# so is skipped until it may answer again. Only counts and times are kept, never what was sent.
+# In a cloud session the file starts empty, and the first 429 fills it again.
+
+_STATE_LOCK = threading.Lock()
+
+
+def _state_path() -> Path:
+    custom = os.getenv("AI_COUNCIL_STATE", "").strip()
+    return Path(custom) if custom else Path.home() / ".ai-council" / "state.json"
+
+
+def _load_state() -> dict:
+    try:
+        data = json.loads(_state_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _update_state(change) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        change(state)
+        path = _state_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(state, indent=1), encoding="utf-8")
+            os.replace(temp, path)
+        except OSError:
+            pass  # a ledger that can't be written must never stop a request
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def note_request(label: str) -> None:
+    def change(state):
+        day = state.setdefault("used", {})
+        for old in [d for d in day if d != _today()]:
+            del day[old]
+        today = day.setdefault(_today(), {})
+        today[label] = today.get(label, 0) + 1
+    _update_state(change)
+
+
+def cool_down(label: str, seconds: float) -> None:
+    def change(state):
+        state.setdefault("cooldown", {})[label] = time.time() + seconds
+    _update_state(change)
+
+
+def cooling(label: str) -> float:
+    """Seconds left before this model may be asked again; 0 when it may."""
+    until = _load_state().get("cooldown", {}).get(label, 0)
+    return max(0.0, float(until) - time.time()) if isinstance(until, (int, float)) else 0.0
+
+
+def _seconds(text: str) -> float | None:
+    """Groq writes reset times like '2m59.5s' or '7.66s'."""
+    match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", (text or "").strip())
+    if not match or not any(match.groups()):
+        return None
+    h, m, sec = match.groups()
+    return int(h or 0) * 3600 + int(m or 0) * 60 + float(sec or 0)
+
+
+DEFAULT_COOLDOWN = 600   # a 429 without a "retry after" is most often a daily or minute limit
 
 
 @dataclass
@@ -331,6 +457,9 @@ def call(prompt: str, system: str, specialty: str, deadline: float, provider: st
         if reason := not_usable(name, wanted):
             skipped.append(f"{label}: {reason}")
             continue
+        if (wait_left := cooling(label)) > 0:
+            skipped.append(f"{label}: resting after a 429 for {int(wait_left) // 60 + 1} more minute(s)")
+            continue
         if len(prompt) + len(system) > _prompt_limit(name):
             skipped.append(f"{label}: prompt too long for its limit ({_prompt_limit(name)} characters)")
             continue
@@ -343,7 +472,12 @@ def call(prompt: str, system: str, specialty: str, deadline: float, provider: st
                 skipped.append(f"{label}: no time left")
                 break
             try:
-                data = _post(name, payload, min(deadline, time.monotonic() + per_request))
+                note_request(label)
+                data, headers = _request(name, "/chat/completions", payload,
+                                         min(deadline, time.monotonic() + per_request))
+                if headers.get("x-ratelimit-remaining-requests") == "0":
+                    # WHY: Groq says when its daily count is used up; the next call would only fail.
+                    cool_down(label, _seconds(headers.get("x-ratelimit-reset-requests", "")) or DEFAULT_COOLDOWN)
                 answer = _read_answer(name, wanted, data)
                 answer.skipped = skipped
                 return answer
@@ -356,6 +490,8 @@ def call(prompt: str, system: str, specialty: str, deadline: float, provider: st
                 if attempt == 1 and wait is not None and time.monotonic() + wait < deadline:
                     time.sleep(wait)
                     continue
+                if exc.status == 429:
+                    cool_down(label, exc.retry_after if exc.retry_after and exc.retry_after > 5 else DEFAULT_COOLDOWN)
                 skipped.append(f"{label}: {exc}")
                 break
     lead = f"{provider} did not answer, and no other provider was asked." if provider else "No provider answered."
@@ -567,10 +703,48 @@ def _via(answer: Answer) -> str:
 def status() -> str:
     lines = ["AI Council settings (no request sent; a key that is set is not proof that it works).",
              f"Repository: {workspace()}"]
+    used = _load_state().get("used", {}).get(_today(), {})
     for specialty in DEFAULT_CHAINS:
         lines.append(f"\n{specialty}:")
         for provider, model in chain_for(specialty):
-            lines.append(f"  {provider}/{model}: {not_usable(provider, model) or 'ready'}")
+            label = f"{provider}/{model}"
+            state = not_usable(provider, model) or (
+                f"resting after a 429 for {int(cooling(label)) // 60 + 1} more minute(s)" if cooling(label) else "ready")
+            count = f" ({used[label]} request(s) today on this computer)" if used.get(label) else ""
+            lines.append(f"  {label}: {state}{count}")
+    return "\n".join(lines)
+
+
+def models(provider: str) -> str:
+    """List the models a service really offers. WHY [D18]: model names change often, and the names
+    added in v10 come from documentation only. This sends the key but nothing of the project."""
+    name = provider.strip().lower()
+    if name not in PROVIDERS:
+        raise CouncilError(f"Unknown provider {name!r}. Choose from: {', '.join(PROVIDERS)}.")
+    spec = PROVIDERS[name]
+    if name == "ollama":
+        reason = not_usable(name, "local")
+    else:
+        missing_env = [e for e in (spec.key_env, spec.url_env) if e and not os.getenv(e, "").strip()]
+        reason = f"{missing_env[0]} is not set" if missing_env else ""
+    if reason:
+        raise CouncilError(f"{name}: {reason}")
+    try:
+        data, _ = _request(name, "/models", None, time.monotonic() + _number("AI_COUNCIL_TIMEOUT_SECONDS", 120))
+    except ProviderError as exc:
+        raise CouncilError(f"{name} did not list its models: {exc}") from None
+    items = data.get("data") or data.get("models") or []
+    ids = sorted({str(i.get("id") or i.get("name")) for i in items if isinstance(i, dict) and (i.get("id") or i.get("name"))})
+    if not ids:
+        raise CouncilError(f"{name} answered with no model list.")
+    used = {m for s in DEFAULT_CHAINS for p, m in chain_for(s) if p == name}
+    missing = sorted(used - set(ids))
+    lines = [f"{name}: {len(ids)} model(s)."]
+    if missing:
+        lines.append("NOT offered, though a chain uses them: " + ", ".join(missing))
+    elif used:
+        lines.append("Every model the chains use here is offered.")
+    lines += [f"  {i}" for i in ids[:300]]
     return "\n".join(lines)
 
 

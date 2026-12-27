@@ -46,6 +46,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass  # the client gave up, as the timeout test wants
 
+    def do_GET(self):
+        provider = self.path.split("/")[1]
+        with self.server.lock:
+            self.server.seen.append((provider, {"GET": self.path}, dict(self.headers)))
+        raw = json.dumps(self.server.listing(provider)).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def log_message(self, *args):
         pass
 
@@ -65,6 +75,8 @@ class CouncilTest(unittest.TestCase):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.seen, self.server.lock = [], threading.Lock()
         self.server.answer = lambda provider, body, number: ok("fine", body["model"])
+        self.server.listing = lambda provider: {"data": [{"id": m} for s in core.DEFAULT_CHAINS
+                                                         for p, m in core.chain_for(s) if p == provider]}
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -74,6 +86,7 @@ class CouncilTest(unittest.TestCase):
                  if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in KEYS}
         for p in (patch.object(core, "PROVIDERS", fake),
                   patch.dict(os.environ, {**clean, **KEYS, "AI_COUNCIL_WORKSPACE": str(self.root),
+                                          "AI_COUNCIL_STATE": str(self.root.parent / f"{self.root.name}.state.json"),
                                           "NO_PROXY": "127.0.0.1"}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
@@ -358,7 +371,9 @@ class CouncilTest(unittest.TestCase):
         self.server.answer = lambda p, b, n: (429, {}, {}) if p == "gemini" else ok(
             "```\nx = 1\n```" if n == 2 else "LGTM", b["model"])
         text = core.build("make x", "a.py")
-        self.assertEqual(self.sent_to(), ["gemini", "groq", "gemini", "openrouter"])
+        # v10: Gemini said 429, so the review doesn't ask it again in the same minutes [D19].
+        self.assertEqual(self.sent_to(), ["gemini", "groq", "openrouter"])
+        self.assertIn("resting after a 429", text)
         self.assertIn("Draft by groq", text)
         self.assertIn("Review by openrouter", text)
         self.assertIn("gemini/gemini-3.8-flash: HTTP 429", text)  # v8 hid the reviewer's skips
@@ -411,6 +426,66 @@ class CouncilTest(unittest.TestCase):
             os.environ["AI_COUNCIL_WORKSPACE"] = bad
             with self.subTest(bad), self.assertRaises(core.CouncilError):
                 core.workspace()
+
+
+    # --- Added in v10 ---
+
+    def test_v10_no_train_leaves_out_services_that_may_train(self):
+        os.environ["AI_COUNCIL_NO_TRAIN"] = "1"
+        text = core.delegate("private question")
+        self.assertEqual(self.sent_to(), ["groq"])
+        self.assertIn("may keep or train", text)
+        for name, spec in core.PROVIDERS.items():
+            with self.subTest(name):
+                self.assertEqual(spec.may_train, name not in {"groq", "cloudflare", "sambanova", "ollama"})
+
+    def test_v10_new_services_need_their_key_and_only_free_models(self):
+        self.assertIn("CLOUDFLARE_API_TOKEN is not set", core.status())
+        os.environ.update(ZAI_API_KEY="z-test-key", CLOUDFLARE_API_TOKEN="cf-test-key")
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID is not set", core.not_usable("cloudflare", "@cf/x"))
+        self.refuses("paid model", core.delegate, "x", provider="zai", model="GLM-5")
+        core.delegate("x", provider="zai", model="GLM-4.7-Flash")
+        self.assertEqual(self.server.seen[-1][2]["Authorization"], "Bearer z-test-key")
+
+    def test_v10_cloudflare_account_goes_into_the_address_safely(self):
+        base = core.PROVIDERS["cloudflare"].base_url
+        with patch.dict(core.PROVIDERS, {"cloudflare": replace(core.PROVIDERS["cloudflare"],
+                                                               base_url=base + "/acct/{account}")}):
+            os.environ.update(CLOUDFLARE_API_TOKEN="cf-test-key", CLOUDFLARE_ACCOUNT_ID="abc123")
+            core.delegate("x", provider="cloudflare")
+            self.assertEqual(self.server.seen[-1][0], "cloudflare")
+            os.environ["CLOUDFLARE_ACCOUNT_ID"] = "abc@evil.example/x"
+            self.refuses("letters and digits", core.delegate, "x", provider="cloudflare")
+
+    def test_v10_a_429_rests_that_model_and_saves_requests(self):
+        self.server.answer = lambda p, b, n: (429, {"error": "daily"}, {}) if p == "gemini" else ok("fine")
+        core.delegate("one")
+        core.delegate("two")
+        self.assertEqual(self.sent_to(), ["gemini", "groq", "groq"])
+        self.assertIn("resting after a 429", core.status())
+        self.assertIn("request(s) today", core.status())
+        state = json.loads(Path(os.environ["AI_COUNCIL_STATE"]).read_text())
+        self.assertNotIn("one", json.dumps(state))  # counts and times only, never what was sent
+
+    def test_v10_groq_says_its_day_is_used_up(self):
+        self.server.answer = lambda p, b, n: (200, ok("fine")[1], {"x-ratelimit-remaining-requests": "0",
+                                                                   "x-ratelimit-reset-requests": "2m30s"})
+        core.delegate("x", provider="groq")
+        self.assertGreater(core.cooling("groq/openai/gpt-oss-120b"), 140)
+        self.assertEqual(core._seconds("1h2m3.5s"), 3723.5)
+        self.assertIsNone(core._seconds("soon"))
+
+    def test_v10_models_lists_what_a_service_offers(self):
+        text = core.models("groq")
+        self.assertIn("Every model the chains use here is offered", text)
+        self.server.listing = lambda p: {"data": [{"id": "something-else"}]}
+        self.assertIn("NOT offered", core.models("groq"))
+        self.assertEqual(self.server.seen[-1][1], {"GET": "/groq/models"})
+        self.refuses("NVIDIA_API_KEY is not set", core.models, "nvidia")
+
+    def test_v10_a_broken_ledger_never_stops_a_request(self):
+        Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")
+        self.assertIn("fine", core.delegate("x"))
 
 
 class CommandTest(unittest.TestCase):

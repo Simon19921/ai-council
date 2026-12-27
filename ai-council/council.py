@@ -52,6 +52,11 @@ def serve() -> int:
     return 0
 
 
+def _provider_names() -> list[str]:
+    import council_core
+    return list(council_core.PROVIDERS)
+
+
 def _text(value: str) -> str:
     """WHY "-": a long question with quotes is safer through standard input than as an argument."""
     return sys.stdin.read() if value == "-" else value
@@ -68,6 +73,8 @@ def main() -> int:
     commands.add_parser("setup", help="install the MCP library (once per computer)")
     commands.add_parser("mcp", help="run the MCP server (Claude Code does this)")
     commands.add_parser("status", help="show which models are ready; sends nothing")
+    listing = commands.add_parser("models", help="list the models a service offers; sends nothing of the project")
+    listing.add_argument("provider")
     test = commands.add_parser("test", help="send one tiny request")
     test.add_argument("provider")
     test.add_argument("--specialty", default="fast")
@@ -76,6 +83,8 @@ def main() -> int:
     files = argparse.ArgumentParser(add_help=False)
     files.add_argument("text", help='the question or task; "-" reads it from standard input')
     files.add_argument("--context", nargs="+", metavar="FILE", help="files to send along")
+    files.add_argument("--no-train", action="store_true",
+                       help="leave out services whose free plan may keep or train on what is sent (for private code)")
     # WHY [D17]: a council kept in its own repository works on another project's files this way.
     files.add_argument("--workspace", metavar="FOLDER",
                        help="the project whose files are sent and written (default: the one holding ai-council)")
@@ -89,7 +98,7 @@ def main() -> int:
     build.add_argument("--out", metavar="FILE", required=True)
     build.add_argument("--rounds", type=int, default=1)
     for command in (task, build):
-        command.add_argument("--provider", help="use only this one: gemini, groq, openrouter or ollama")
+        command.add_argument("--provider", help="use only this one: " + ", ".join(sorted(_provider_names())))
         command.add_argument("--allow-overwrite", action="store_true")
     args = parser.parse_args()
 
@@ -99,10 +108,14 @@ def main() -> int:
         return serve()
     if getattr(args, "workspace", None):
         os.environ["AI_COUNCIL_WORKSPACE"] = args.workspace
+    if getattr(args, "no_train", False):
+        os.environ["AI_COUNCIL_NO_TRAIN"] = "1"
     import council_core as core
     try:
         if args.command == "status":
             print(core.status())
+        elif args.command == "models":
+            print(core.models(args.provider))
         elif args.command == "test":
             print(core.test_provider(args.provider, args.specialty, args.model))
         elif args.command == "ask":

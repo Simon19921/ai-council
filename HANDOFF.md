@@ -62,4 +62,6 @@ Plan, in order (each step is committed on its own):
 5. A Haiku subagent `ai-council` so the council's output stays out of the main conversation.
 6. Skill rewritten as a "send X to Y" table; README, START-HERE, DECISIONS, tests.
 
-Done so far: nothing yet in v10.
+Done so far:
+- Step 1 (commit "v10: more free services"): Cloudflare, NVIDIA, Z.ai, SambaNova, Cohere added after the v9 services in each chain; `may_train` flag per service and `--no-train` / `AI_COUNCIL_NO_TRAIN=1`; Z.ai limited to its free "Flash" models; Cloudflare's account id checked before it goes into the address; `council.py models NAME` lists what a service really offers (the new model names come from documentation only: run it once per new key).
+- Step 2 (same commit): `~/.ai-council/state.json` keeps requests per model per day and a rest time after a 429 (or when Groq's headers say its day is used up); `status` shows both. Tests: 55 pass.

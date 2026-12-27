@@ -5,7 +5,9 @@
     "allow": [
       "mcp__ai-council__council_status",
       "Bash(python ai-council/council.py status)",
-      "Bash(python3 ai-council/council.py status)"
+      "Bash(python3 ai-council/council.py status)",
+      "Bash(python ai-council/council.py models *)",
+      "Bash(python3 ai-council/council.py models *)"
     ],
     "ask": [
       "mcp__ai-council__council_test_provider",
