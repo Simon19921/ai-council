@@ -71,6 +71,13 @@ def delegate_task(prompt: str, specialty: str = "auto", output_file: str | None 
                                       allow_overwrite))
 
 
+@_tool(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
+def propose_edit(task: str, file: str, context_files: list[str] | None = None, provider: str | None = None) -> str:
+    """An outside model proposes a change to an existing file as FILE.ai-council.patch, never applied.
+    Read the patch, then apply it yourself. Saves reading a whole new file."""
+    return _run(lambda: core.edit(task, file, context_files, provider))
+
+
 @_tool(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
 def peer_review_build(task: str, output_file: str, context_files: list[str] | None = None,
                       rounds: int = 1, provider: str | None = None, allow_overwrite: bool = False) -> str:

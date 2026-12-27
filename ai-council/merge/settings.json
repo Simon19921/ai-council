@@ -15,6 +15,7 @@
       "mcp__ai-council__delegate_task",
       "mcp__ai-council__peer_review_build",
       "mcp__ai-council__scout_files",
+      "mcp__ai-council__propose_edit",
       "Bash(python ai-council/council.py test *)",
       "Bash(python ai-council/council.py ask *)",
       "Bash(python ai-council/council.py task *)",

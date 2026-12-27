@@ -70,11 +70,12 @@ Done so far:
 - Step 5 (commit "v10: subagent, skill, docs"): `.claude/agents/ai-council.md`, a Haiku subagent that runs the council with `--report` and returns at most 150 words; sends only what its instructions name, adds `--no-train` for private code.
 - Step 6 (same commit): SKILL.md is now a "you need → command" table, so Claude picks the command without being told; README, START-HERE (section 2b: the five optional services, with which are fine for private code), DECISIONS D18 to D22, REVIEW.md "What v10 adds". Tests: 61 pass; 16 deliberate breaks of the v10 code, all caught.
 
+- Step 7 (commit "v10: edits as a patch"): `task --edit FILE` / MCP `propose_edit` saves the model's diff as `FILE.ai-council.patch`, never applied; refuses diffs of other files, non-diffs and self-running files (D23). Tests: 62 pass.
+
 ### v10: next ideas, not done (in order of value)
-1. `task --edit FILE`: the free model returns a diff saved as a `.patch`, never applied, so Claude reviews only the change (aider's architect/editor split).
-2. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).
-3. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
-4. A GitHub workflow that runs the tests on each pull request.
+1. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).
+2. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
+3. A GitHub workflow that runs the tests on each pull request (being added).
 
 ### v10: what the owner does
 - Nothing is required. The optional keys are in START-HERE.md section 2b.

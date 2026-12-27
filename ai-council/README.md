@@ -20,6 +20,7 @@ Run from the repository root; `--help` shows every option. The MCP tools do the 
 | `… test groq` | One tiny question | 1 |
 | `… ask "…" --context a.py` | Up to 3 models answer the same question; `--merge` adds one that merges them | 1 to 4 |
 | `… task "…" --out new.py` | One model answers or drafts a file; the chain is chosen by itself | 1 |
+| `… task "…" --edit a.py` | One model proposes a change to an existing file as `a.py.ai-council.patch`, never applied | 1 |
 | `… build "…" --out new.py` | Draft, review by another model, fix | 2 or 3 (up to 7 with `--rounds 3`) |
 
 Retries and fallbacks add requests. `--provider NAME` uses that provider only, never another. `--workspace FOLDER` works on another project's files (see Settings). `--no-train` leaves out the services whose free plan may keep or train on what is sent. `--report` keeps the full text in a file and prints only the lines that decide.
@@ -90,7 +91,7 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `council_core.py` | All the logic, with Python's own library only |
 | `council_mcp.py` | Presents the same functions as MCP tools |
 | `requirements.txt` | The MCP library, only for those tools |
-| `tests/test_council.py` | 61 offline tests, against a small local web server |
+| `tests/test_council.py` | 62 offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
 | `../.claude/skills/ai-council/SKILL.md` | Tells Claude when and how to use it |

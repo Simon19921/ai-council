@@ -15,6 +15,7 @@ The owner shouldn't have to say what goes where. Choose from this table; the cou
 | Where is X in many files, what calls Y, which files matter | `scout "question" --glob 'src/**/*.ts' --report` | A long-context model reads up to 200 files; you open only the lines it points to |
 | Opinions on a choice, a plan or a bug | `ask "question" --context a.ts b.ts --merge --report` | Three models answer, a fourth merges them; you read one short text |
 | A first draft of a new, long, simple file | `build "spec" --out new.ts --context a.ts --report` | Another model writes and reviews it; you read and fix the result |
+| A change to an existing file | `task "what to change" --edit a.ts --report` | You read a short patch instead of a whole file, then apply it yourself |
 | One quick answer (summarize, convert, explain) | `task "question" --context a.ts --report` | The chain is chosen from the words and the size, and named in the answer |
 | What is ready, and what rests after a 429 | `status` | Sends nothing |
 

@@ -973,6 +973,45 @@ def delegate(task: str, specialty: str = "auto", output_file: str | None = None,
     return f"[{answer.source}]{_via(answer)}{chosen} {saved}{fence_note(content, output_file)}\n{DRAFT_NOTE}"
 
 
+def _check_patch(patch: str, rel: str) -> None:
+    """WHY [D23]: a patch is only useful if it changes the one file asked for. One that names other
+    files, or a file that runs by itself, is refused before anything is saved."""
+    want = Path(rel).as_posix()
+    # Headers come in pairs ("--- a/x" then "+++ b/x"); a removed line such as "-- note" alone isn't one.
+    pairs = re.findall(r"^--- (?:a/)?(\S+)[^\n]*\n\+\+\+ (?:b/)?(\S+)", patch, re.MULTILINE)
+    names = [n for pair in pairs for n in pair]
+    if not names or not re.search(r"^@@ ", patch, re.MULTILINE):
+        raise CouncilError("The model's answer is not a unified diff, so nothing was saved. "
+                           f"Start of its answer:\n{patch[:2000]}")
+    others = sorted({n for n in names if n not in {want, "/dev/null"}})
+    if others:
+        raise CouncilError(f"The patch also changes {', '.join(others)}, not only {rel}. Nothing was saved.")
+
+
+def edit(task: str, target: str, context_files: list[str] | None = None, provider: str | None = None) -> str:
+    """A free model proposes a change to an existing file as a patch, never applied [D23].
+    WHY: Claude reads a few changed lines instead of a whole new file, and applies them itself
+    after checking (aider's architect/editor split, with Claude as the architect)."""
+    path = _resolve(target)
+    if not path.is_file():
+        raise CouncilError(f"{target} doesn't exist. Use `task --out` to draft a new file.")
+    check_output(target, True)  # the same refusals as drafts: no steering or self-running files
+    patch_rel = f"{target}.ai-council.patch"
+    check_output(patch_rel, False)
+    current = read_context([target])
+    extra = read_context(context_files) if context_files else ""
+    prompt = (f"{UNTRUSTED}Task: change the file {target}.\n{task}\nCurrent version:{current}{extra}\n"
+              "Answer with ONE fenced ```diff block holding a unified diff of that file only, with "
+              f"'--- a/{target}' and '+++ b/{target}' headers and @@ hunks. Nothing else.")
+    answer = call(prompt, "You are a senior software engineer making the smallest correct change.", "coding",
+                  new_deadline(), provider)
+    patch = extract_file(answer.text, "x.patch")
+    _check_patch(patch, target)
+    saved = save(patch_rel, patch, False)
+    return (f"[{answer.source}]{_via(answer)} {saved}\nNot applied. Read it, then apply it yourself, "
+            f"for example with `git apply {patch_rel}`, and run the project's checks.")
+
+
 def build(task: str, output_file: str, context_files: list[str] | None = None, rounds: int = 1,
           provider: str | None = None, allow_overwrite: bool = False) -> str:
     """Draft, review by another model, fix. One round = one review, and one fix if it is needed."""

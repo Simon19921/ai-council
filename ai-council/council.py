@@ -100,6 +100,7 @@ def main() -> int:
     task.add_argument("--specialty", default="auto", help="auto (default), reasoning, coding, fast or long")
     task.add_argument("--out", metavar="FILE", help="save the answer as a draft")
     task.add_argument("--model")
+    task.add_argument("--edit", metavar="FILE", help="propose a change to this existing file as a patch, never applied")
     build = commands.add_parser("build", parents=[files], help="draft, review by another model, fix")
     build.add_argument("--out", metavar="FILE", required=True)
     build.add_argument("--rounds", type=int, default=1)
@@ -131,6 +132,10 @@ def main() -> int:
                 if args.context:
                     raise core.CouncilError("scout takes --glob, not --context.")
                 result = core.scout(_text(args.text), args.glob)
+            elif args.command == "task" and args.edit:
+                if args.out:
+                    raise core.CouncilError("Use --edit for an existing file, or --out for a new one, not both.")
+                result = core.edit(_text(args.text), args.edit, args.context, args.provider)
             elif args.command == "task":
                 result = core.delegate(_text(args.text), args.specialty, args.out, args.context, args.provider,
                                        args.model, args.allow_overwrite)

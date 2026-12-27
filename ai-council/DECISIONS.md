@@ -83,3 +83,7 @@ Every line the council prints is read by Claude and paid for in Claude's usage. 
 
 ### D22. A small helper runs the council (v10, 2026-12-27)
 The `ai-council` subagent runs on Haiku, reads the council's long output and hands back at most 150 words, so the main conversation pays for the summary only. It may send only what its instructions name, adds `--no-train` for private code, and never applies a draft. **Not checked:** whether every kind of cloud session loads `.claude/agents`; the commands work without it.
+
+### D23. Changes come back as a patch, never applied (v10, 2026-12-27)
+`task --edit FILE` (MCP `propose_edit`) sends the file and saves the model's unified diff as `FILE.ai-council.patch`. Nothing is applied: Claude reads the few changed lines, applies them itself and runs the checks. A patch that names another file, isn't a diff, or targets a file that runs by itself (D8) is refused and nothing is saved; an earlier patch is never replaced. Idea from aider's architect/editor split, with Claude as the architect. **Not chosen:** applying the patch automatically, which would let outside text change code unread (D1).
+

@@ -548,6 +548,26 @@ class CouncilTest(unittest.TestCase):
         self.refuses("No file matched", core.scout, "x", ["*.none"])
         self.assertEqual(len(self.server.seen), 1)
 
+    def test_v10_edit_saves_a_patch_and_never_applies_it(self):
+        (self.root / "a.py").write_text("x = 1\n-- note\n")
+        diff = "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-x = 1\n+x = 2\n--- note\n+-- better note\n"
+        self.server.answer = lambda *_: ok(f"```diff\n{diff}```")
+        text = core.edit("make x 2", "a.py")
+        self.assertIn("Not applied", text)
+        self.assertEqual((self.root / "a.py").read_text(), "x = 1\n-- note\n")  # untouched
+        self.assertEqual((self.root / "a.py.ai-council.patch").read_text(), diff)
+        self.refuses("already exists", core.edit, "again", "a.py")  # an earlier patch is never replaced
+        (self.root / "a.py.ai-council.patch").unlink()
+        self.server.answer = lambda *_: ok("```diff\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n"
+                                          "--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n-a\n+b\n```")
+        self.refuses("also changes other.py", core.edit, "x", "a.py")
+        self.server.answer = lambda *_: ok("```diff\nI would change x.\n```")
+        self.refuses("not a unified diff", core.edit, "x", "a.py")
+        self.assertFalse((self.root / "a.py.ai-council.patch").exists())
+        (self.root / "conftest.py").write_text("")
+        self.refuses("Only Claude or you", core.edit, "x", "conftest.py")
+        self.refuses("doesn't exist", core.edit, "x", "new.py")
+
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")
         self.assertIn("fine", core.delegate("x"))
@@ -576,7 +596,8 @@ class CommandTest(unittest.TestCase):
                                (["test", "gemini", "--model", "m"], "test_provider"),
                                (["ask", "q", "--workspace", folder], "ask"),
                                (["ask", "q", "--merge", "--no-train"], "ask"),
-                               (["scout", "q", "--glob", "src/*.py", "--report"], "scout")):
+                               (["scout", "q", "--glob", "src/*.py", "--report"], "scout"),
+                               (["task", "t", "--edit", "a.py", "--provider", "groq"], "edit")):
                 calls.clear()
                 with self.subTest(argv), patch.object(council.sys, "argv", ["council.py", *argv]), \
                         patch.object(core, name, fake), patch("sys.stdout"), \
@@ -588,6 +609,8 @@ class CommandTest(unittest.TestCase):
                         self.assertEqual((calls[0][3], calls[0][4]), (2, "ollama"))
                     elif name == "test_provider":
                         self.assertEqual(calls[0], ("gemini", "fast", "m"))
+                    elif name == "edit":
+                        self.assertEqual(calls[0], ("t", "a.py", None, "groq"))
                     elif name == "scout":
                         self.assertEqual(calls[0], ("q", ["src/*.py"]))
                     elif "--merge" in argv:
@@ -624,7 +647,7 @@ class CommandTest(unittest.TestCase):
         mcp = json.loads((merge / "mcp.json").read_text())
         self.assertIn("ai-council", mcp["mcpServers"])
         tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build",
-                 "scout_files"}
+                 "scout_files", "propose_edit"}
         rules = [r for group in settings["permissions"].values() for r in group]
         self.assertEqual({r.split("__")[-1] for r in rules if r.startswith("mcp__ai-council__")}, tools)
         for command in ("test", "ask", "task", "build", "scout"):
