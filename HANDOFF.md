@@ -82,8 +82,9 @@ Done so far:
 
 ### v10: next ideas, not done (in order of value)
 1. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
-2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers and auto-merge are being added (D29).
+2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers read each pull request (D29).
 
 ### v10: what the owner does
-- Nothing is required. The optional keys are in START-HERE.md section 2b.
+- **One rule on `main`, once the first review has run:** require the status **Claude approval** and the four `offline-tests` checks. Until then auto-merge would not wait for them, so it is not used (D29).
+- The optional keys are in START-HERE.md section 2b.
 - 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.
