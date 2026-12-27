@@ -1,0 +1,3 @@
+# The only dependency, and only for the MCP tools. WHY 2.x: 1.x froze on slow calls, and Claude Code's
+# cloud machines already have 2.x. WHY "<3": 2.0 renamed the parts used here, 3.0 may do so again.
+mcp>=2.4,<3

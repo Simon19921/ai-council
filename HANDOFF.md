@@ -1,0 +1,52 @@
+# Handoff: AI Council version 9 (in its own repository, not merged yet)
+
+Written by Claude (a project thread in Claude Duet) on 2026-12-27. The work it describes is finished. Read this first if you pick it up in Claude Code.
+
+## Where things are
+- The owner's ask (2026-12-27): review version 8, build version 9 with the review's fixes, put it in a new repository of its own, and leave a handoff for Claude Code.
+- Review of version 8: the Claude Doc "Review of AI Council version 8" (11 problems, each with its fix).
+- This repository, `Simon19921/ai-council` (private), created 2026-12-27. Version 9 is on the branch `claude/ai-council-v9`, in a draft pull request. Nothing is merged: `main` has only the first README.
+- The merge pieces are already applied here: `.mcp.json`, `.claude/settings.json`, `.gitignore` and `CLAUDE.md` at the top. The originals stay in `ai-council/merge/` for other projects.
+- No other repository and no setting was changed.
+
+## How to use it on another project
+Start a cloud session with this repository and the project (for example the kitchen app). Such a session starts in the folder above both, reads no permission rules and loads no MCP tools, so use the commands:
+```
+python ai-council/ai-council/council.py status
+```
+```
+python ai-council/ai-council/council.py ask "question" --workspace kitchen-inventory --context src/a.ts
+```
+The council's CLAUDE.md rule applies there: in a private repository, ask the owner before the first file is sent.
+
+## Done (2026-12-27)
+1. Reviewer order: Gemini before the random OpenRouter router; every step's skipped services are shown (D5, D6).
+2. Groq gets an answer length of 4,000 tokens and questions of at most 12,000 characters (D15).
+3. `--workspace` and `AI_COUNCIL_WORKSPACE` let a council in its own repository work on another project (D17).
+4. Drafts: taken from the first to the last fence, kept whole when they hold their own ``` lines; an answer with no code block is refused (D16).
+5. CLAUDE.md piece and START-HERE say that project threads and sessions with several repositories read no permission rules (D12).
+6. Cloud setup script installs the MCP library directly, without the repository.
+7. The cloud key placeholder is never sent as a key (D10).
+8. Tests: 33 to 48, covering the gaps the review found.
+9. Files that run code by themselves (conftest.py, setup.py, package.json, Makefile, requirements*.txt, .pth...) are refused (D8).
+10. Facts corrected in README and CLAUDE.md piece (Groq limits, Gemini numbers, gemini-helium, Ollama default, Groq training).
+11. Small: stdin closed, `test --model`, `python3` rules, OLLAMA_BASE_URL documented, install message asks before permission changes.
+
+## Checks run (2026-12-27, Linux, Python 3.13, no network)
+- `python -m unittest discover -s ai-council/tests`: 48 tests pass.
+- The tests were also run against version 8's code: 10 of the 15 new tests fail there, so they catch what the review found. The other 5 guard what version 8 already did right.
+- 12 deliberate breaks of the new code: all caught by the tests.
+- `council.py status` and every `--help` run; all Python files compile; both JSON files in `merge/` parse.
+- DECISIONS.md: D5, D6, D8, D10 and D12 have a "v9" note; D15, D16 and D17 are new. REVIEW.md starts with the v8 to v9 table.
+
+## Next steps
+1. The owner: create the free keys and save them as network secrets with the placeholder variables (START-HERE.md section 2).
+2. Claude, after the owner's yes: one live test, `python ai-council/council.py test groq`, then `test gemini`.
+3. The owner: review and merge the draft pull request.
+4. Optional, not done: a GitHub workflow that runs the tests on each pull request.
+
+## Not verified (needs the owner's keys or computer)
+- No live request was made. First live test: `python ai-council/council.py test groq`, then `test gemini`.
+- Whether the cloud proxy adds the key when no Authorization header is sent: the first cloud `test` shows it.
+- Groq's free-plan numbers and whether it counts the answer length against its tokens a minute.
+- Windows: nothing was run there.
