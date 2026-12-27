@@ -61,3 +61,25 @@ The prompt asks for one fenced block. The file is taken from the first fence to 
 
 ### D17. The project can be named (v9, 2026-12-27)
 By default the council works on the repository that holds its folder. `--workspace FOLDER` (or `AI_COUNCIL_WORKSPACE`) names another project, so one copy kept in its own repository can work on the kitchen app in the same session. The home folder and a whole disk are refused, because they hold keys and other projects. The secret and steering-file rules apply in the named folder as everywhere.
+
+### D18. More free services, and a switch for private code (v10, 2026-12-27)
+Added after the v9 services in every chain, so nothing changes for keys already set: Cloudflare Workers AI, NVIDIA's API catalog, Z.ai's GLM Flash models, SambaNova and Cohere's trial keys. Each was checked on its own official pages on 2026-12-27: free, no card needed, and none bills by itself (Cloudflare's free plan fails instead of charging; SambaNova stays free while no payment method is linked; on Z.ai only the "Flash" models are free, so others are refused like OpenRouter's paid models, D9).
+Each service has a `may_train` flag: Google's free plan, OpenRouter, NVIDIA (keeps content 30 days, may use it to improve its models), Z.ai (may train for "feedback or troubleshooting") and Cohere (its pages don't say) may; Groq, Cloudflare, SambaNova and Ollama don't. `--no-train` (or `AI_COUNCIL_NO_TRAIN=1`) leaves out the ones that may, which gives private code a path that doesn't go to Google.
+**Not added:** Cerebras (needs a card), Mistral (no free API), Hugging Face (no free credits), Together, Fireworks, DeepSeek, Chutes, Novita (no lasting free tier), GitHub Models (retired 2026-07-30), Alibaba (bills after its free quota unless a setting is changed).
+**Not checked:** the new model names come from documentation; `council.py models NAME` lists what each service really offers. NVIDIA's and Cohere's free terms say "evaluation", "testing" or "not production": fine for a developer's second opinion, not for running an app.
+
+### D19. Rest a model after a 429 (v10, 2026-12-27)
+A model that answered 429 is skipped until its "Retry-After" time, or 10 minutes when it gives none; the same when Groq's headers say its day is used up. v9 asked it again in the next command and lost a request each time (OpenRouter counts failed ones). `~/.ai-council/state.json` keeps only counts and times, never what was sent; `status` shows both. Idea from LiteLLM's router cooldowns. In a fresh cloud session the file starts empty, and the first 429 fills it again.
+
+### D20. The council chooses the chain (v10, 2026-12-27)
+`task` and `delegate_task` use `auto` by default: a file being drafted goes to `coding`, more than 40,000 characters to the new `long` chain (Gemini, which reads about a million tokens), otherwise the task's words pick `reasoning`, `coding` or `fast`. The answer says which chain and why. **Not chosen:** a model that routes, which would cost a request to save none; RouteLLM-style learned routers, which need training data. Ideas from claude-code-router (a long-context route above a size) and LiteLLM (leave out models whose window is too small).
+
+### D21. Spend free tokens, not Claude's (v10, 2026-12-27)
+Every line the council prints is read by Claude and paid for in Claude's usage. So:
+- `scout` lets a long-context model read up to 200 files and answer only with file:line pointers; Claude opens just those lines (from consult7). Files that may hold secrets, dependency folders and hidden folders are left out and listed. Everything is checked before the one request (D7).
+- `--report` keeps the full text in `~/.ai-council/reports/` (outside the repository) and prints only the lines that decide. Warnings are always printed.
+- `ask --merge` has a fourth service merge the answers, keeping each model's first sentence word for word so a minority view can't vanish (from PAL/zen's consensus).
+**Not chosen:** letting a free model apply edits (D1), or replacing Claude Code's model with a router (claude-code-router), which gives up Claude as the lead.
+
+### D22. A small helper runs the council (v10, 2026-12-27)
+The `ai-council` subagent runs on Haiku, reads the council's long output and hands back at most 150 words, so the main conversation pays for the summary only. It may send only what its instructions name, adds `--no-train` for private code, and never applies a draft. **Not checked:** whether every kind of cloud session loads `.claude/agents`; the commands work without it.

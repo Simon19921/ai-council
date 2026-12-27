@@ -574,7 +574,9 @@ class CommandTest(unittest.TestCase):
             for argv, name in ((["task", "t", "--provider", "ollama", "--out", "n.py", "--allow-overwrite"], "delegate"),
                                (["build", "t", "--out", "n.py", "--provider", "ollama", "--rounds", "2"], "build"),
                                (["test", "gemini", "--model", "m"], "test_provider"),
-                               (["ask", "q", "--workspace", folder], "ask")):
+                               (["ask", "q", "--workspace", folder], "ask"),
+                               (["ask", "q", "--merge", "--no-train"], "ask"),
+                               (["scout", "q", "--glob", "src/*.py", "--report"], "scout")):
                 calls.clear()
                 with self.subTest(argv), patch.object(council.sys, "argv", ["council.py", *argv]), \
                         patch.object(core, name, fake), patch("sys.stdout"), \
@@ -586,6 +588,10 @@ class CommandTest(unittest.TestCase):
                         self.assertEqual((calls[0][3], calls[0][4]), (2, "ollama"))
                     elif name == "test_provider":
                         self.assertEqual(calls[0], ("gemini", "fast", "m"))
+                    elif name == "scout":
+                        self.assertEqual(calls[0], ("q", ["src/*.py"]))
+                    elif "--merge" in argv:
+                        self.assertEqual((calls[0][3], os.environ.get("AI_COUNCIL_NO_TRAIN")), (True, "1"))
                     else:
                         self.assertEqual(os.environ["AI_COUNCIL_WORKSPACE"], folder)
 

@@ -51,7 +51,7 @@ The council's CLAUDE.md rule applies there: in a private repository, ask the own
 - Groq's free-plan numbers and whether it counts the answer length against its tokens a minute.
 - Windows: nothing was run there.
 
-## Version 10 (in progress, branch `claude/ai-council-v10`, started 2026-12-27 05:50 UTC)
+## Version 10 (branch `claude/ai-council-v10`, draft pull request on top of #1; 2026-12-27)
 The owner asked (2026-12-27): more free models, the council routing each task to the right model by itself, ideas from similar projects, and the biggest possible cut in Claude's own token use, without breaking the plan's rules. Keep improving as long as tokens last; keep this file current.
 
 Plan, in order (each step is committed on its own):
@@ -67,3 +67,15 @@ Done so far:
 - Step 2 (same commit): `~/.ai-council/state.json` keeps requests per model per day and a rest time after a 429 (or when Groq's headers say its day is used up); `status` shows both. Tests: 55 pass.
 - Step 3 (commit "v10: choose the chain by itself"): `--specialty auto` is now the default for `task` and the MCP `delegate_task`. `route()` picks `long` above 40,000 characters, `coding` when a file is drafted, else by the task's words (reasoning / coding / fast), and the answer says which chain and why. New `long` chain (Gemini 3.8 Flash, gemini-helium, 3.5 Flash-Lite, Ollama) reads up to 400,000 characters and 200 files. Tests: 57 pass.
 - Step 4 (commit "v10: scout, short reports, merged answers"): `scout "question" --glob 'src/**/*.ts'` sends many files (up to 200 files, 380,000 characters, numbered lines) to the long chain and gets back only file:line pointers; files that may hold secrets, dependency folders and hidden folders are left out and listed. `--report` on ask/task/build/scout keeps the full text in `~/.ai-council/reports/` and prints only the lines that decide (warnings always kept). `ask --merge` has a fourth service merge the answers (agreed / disagreed / each position word for word / what to check). MCP: `scout_files` tool and `merge` on `ask_council_parallel`; both in the `ask` permission rules. Tests: 61 pass.
+- Step 5 (commit "v10: subagent, skill, docs"): `.claude/agents/ai-council.md`, a Haiku subagent that runs the council with `--report` and returns at most 150 words; sends only what its instructions name, adds `--no-train` for private code.
+- Step 6 (same commit): SKILL.md is now a "you need → command" table, so Claude picks the command without being told; README, START-HERE (section 2b: the five optional services, with which are fine for private code), DECISIONS D18 to D22, REVIEW.md "What v10 adds". Tests: 61 pass; 16 deliberate breaks of the v10 code, all caught.
+
+### v10: next ideas, not done (in order of value)
+1. `task --edit FILE`: the free model returns a diff saved as a `.patch`, never applied, so Claude reviews only the change (aider's architect/editor split).
+2. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).
+3. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
+4. A GitHub workflow that runs the tests on each pull request.
+
+### v10: what the owner does
+- Nothing is required. The optional keys are in START-HERE.md section 2b.
+- First live test after the Claude Code limit resets: `python ai-council/council.py status`, then `test groq`, `test gemini`, and `models NAME` for each new key.

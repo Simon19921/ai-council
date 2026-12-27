@@ -1,3 +1,19 @@
+# What v10 adds (2026-12-27)
+
+The owner asked for more free models, routing without being told what goes where, and the biggest cut in Claude's own token use, without breaking the plan's rules. Ideas came from PAL/zen MCP (consensus), consult7 (long-context file reading, answers to a file), claude-code-router and LiteLLM (size-based routes, cooldowns), aider (architect/editor) and Claude Code's subagents.
+
+| Need | v10 |
+|---|---|
+| More free requests | Five more free services, none needing a card (D18) |
+| Private code | `--no-train` uses only services that don't keep or train on what is sent (D18) |
+| No lost requests | A model that said 429 rests until it may answer (D19) |
+| No telling it what to send where | `auto` picks the chain from the size and the words, and says why (D20); the skill is a "need → command" table |
+| Fewer Claude tokens | `scout`, `--report`, `ask --merge` (D21), and the Haiku `ai-council` subagent (D22) |
+
+**Not verified:** no live request (no keys were in reach); the new model names come from documentation, so run `models NAME` once per new key; Groq's, NVIDIA's, Z.ai's and SambaNova's free numbers aren't published; whether every cloud session loads `.claude/agents`.
+
+---
+
 # Review of v8, and what v9 changes (2026-12-27)
 
 **Verdict on v8:** a real improvement on v7, but not ready to install. Its 33 tests passed, yet 23 of 38 deliberate breaks of the code got past them, and four faults could reach the owner unseen. Full review: the Claude Doc "Review of AI Council version 8". Everything below was reproduced by running v8, unless marked "official page".
