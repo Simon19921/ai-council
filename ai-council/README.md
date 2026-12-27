@@ -94,4 +94,5 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `tests/test_council.py` | 62 offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
+| `ci/tests.yml` | A GitHub workflow for the offline tests on Linux and Windows, not switched on (D24) |
 | `../.claude/skills/ai-council/SKILL.md` | Tells Claude when and how to use it |

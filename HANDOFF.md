@@ -72,10 +72,12 @@ Done so far:
 
 - Step 7 (commit "v10: edits as a patch"): `task --edit FILE` / MCP `propose_edit` saves the model's diff as `FILE.ai-council.patch`, never applied; refuses diffs of other files, non-diffs and self-running files (D23). Tests: 62 pass.
 
+- Step 8 (commits "run the offline tests on GitHub" and "keep the test workflow out of .github"): a workflow for Ubuntu and Windows with Python 3.11 and 3.13 was written and tried; GitHub didn't start the jobs (account billing), so it now waits in `ai-council/ci/tests.yml` (D24).
+
 ### v10: next ideas, not done (in order of value)
 1. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).
 2. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
-3. A GitHub workflow that runs the tests on each pull request (being added).
+3. Switch on the test workflow (`ai-council/ci/tests.yml`, D24) once GitHub runs jobs in this private repository: on 2026-12-27 GitHub refused to start them because of the account's Actions billing ("recent account payments have failed or your spending limit needs to be increased"). The owner's decision.
 
 ### v10: what the owner does
 - Nothing is required. The optional keys are in START-HERE.md section 2b.
