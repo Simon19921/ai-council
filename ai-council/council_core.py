@@ -105,13 +105,14 @@ class Provider:
 # included, which cuts drafts and reviews short. So the answer may use 4,000 tokens, and the
 # question at most 12,000 characters (about 4,000 tokens). A longer prompt is skipped there.
 #
-# WHY these five were added in v10 [D18] (official pages read 2026-12-27; all free with no card):
+# WHY these five were added in v10 [D18] (official pages read 2026-12-27; all but SambaNova free with no card):
 # - cloudflare: 10,000 "neurons" a day, then requests fail instead of billing; doesn't train or keep
 #   what is sent. Its address holds the account id (CLOUDFLARE_ACCOUNT_ID).
 # - nvidia: free trial "for internal testing and evaluation", may keep content 30 days and use it to
 #   improve its models: public code only.
 # - zai: the GLM "Flash" models are priced Free; other GLM models cost money, so only "*flash*" names.
-# - sambanova: free while no payment method is linked; uses content only to provide the service.
+# - sambanova: in NO chain since 2026-12-27: without a payment method it answers HTTP 402, and
+#   with one it bills. Uses content only to provide the service.
 # - cohere: trial keys, 1,000 calls a MONTH and not for production: a last resort.
 # Not added: Cerebras (card needed), Mistral (no free API), Hugging Face (no free credits),
 # Together, Fireworks, DeepSeek (paid), GitHub Models (retired 2026-07-30), Alibaba (bills
@@ -126,7 +127,8 @@ PROVIDERS = {
     "nvidia": Provider("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 60_000, 8_000),
     "zai": Provider("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", 60_000, 8_000,
                     free_models=r"glm-[0-9.]+v?-flash"),
-    "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False),
+    "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False,
+                          free_models=r"(?!)"),  # matches nothing: no model is free there
     "cohere": Provider("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30_000, 4_000),
     "ollama": Provider("http://localhost:11434/v1", may_train=False),
 }
@@ -141,16 +143,17 @@ PROVIDERS = {
 # - Ollama is last, and only when turned on: slow, but it needs no quota.
 # v10: the new services come after the ones that worked in v9, so nothing changes for a key
 # that was already set. A service without a key is skipped with no request. Their model names come
-# from their pages and are not yet tried: `council.py models` lists what each one really offers.
+# from their pages; only NVIDIA's and Cloudflare's Qwen have been tried (2026-12-27): `council.py models`
+# lists what each one really offers.
 DEFAULT_CHAINS = {
-    "coding": ["gemini/gemini-3.8-flash", "groq/openai/gpt-oss-120b", "nvidia/deepseek-ai/deepseek-v4-pro",
-               "zai/GLM-4.7-Flash", "cloudflare/@cf/qwen/qwen3.8-27b", "sambanova/GLM-5.3",
+    "coding": ["gemini/gemini-3.8-flash", "groq/openai/gpt-oss-120b", "nvidia/qwen/qwen4-35b-a3b",
+               "zai/GLM-4.7-Flash", "cloudflare/@cf/qwen/qwen3.8-27b",
                "openrouter/openrouter/free", "cohere/command-a-plus-05-2026", "ollama/"],
-    "reasoning": ["groq/openai/gpt-oss-120b", "gemini/gemini-3.8-flash", "nvidia/moonshotai/kimi-k2-thinking",
-                  "sambanova/GLM-5.3", "zai/GLM-4.7-Flash", "cloudflare/@cf/openai/gpt-oss-120b",
+    "reasoning": ["groq/openai/gpt-oss-120b", "gemini/gemini-3.8-flash", "nvidia/qwen/qwen4-35b-a3b",
+                  "zai/GLM-4.7-Flash", "cloudflare/@cf/openai/gpt-oss-120b",
                   "openrouter/openrouter/free", "cohere/command-a-plus-05-2026", "ollama/"],
     "fast": ["groq/openai/gpt-oss-20b", "gemini/gemini-3.5-flash-lite", "cloudflare/@cf/qwen/qwen3.8-27b",
-             "zai/GLM-4.5-Flash", "sambanova/MiniMax-M3.1-Flash", "openrouter/openrouter/free", "ollama/"],
+             "zai/GLM-4.5-Flash", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "openrouter/openrouter/free", "ollama/"],
     # Large inputs only: the services that can read them. gemini-helium is Google's newer free model.
     "long": ["gemini/gemini-3.8-flash", "gemini/gemini-helium", "gemini/gemini-3.5-flash-lite", "ollama/"],
 }
@@ -248,8 +251,8 @@ def not_usable(provider: str, model: str) -> str:
         return "its free plan may keep or train on what is sent (--no-train is on)"
     if not _on("AI_COUNCIL_ALLOW_PAID") and _is_paid(provider, model):
         # WHY: with credits on the account, a mistyped model name would spend real money.
-        free = "':free' models" if provider == "openrouter" else "names like GLM-4.7-Flash"
-        return f"{model} is a paid model (only {free} are allowed here)"
+        free = {"openrouter": "only ':free' models", "zai": "only names like GLM-4.7-Flash"}.get(provider, "none")
+        return f"{model} is a paid model ({free} are allowed here)"
     return ""
 
 
@@ -628,7 +631,8 @@ def _is_secret(path: Path) -> bool:
 def _resolve(rel: str) -> Path:
     given = Path(rel)
     # WHY ":" and endings: on Windows "cert.pem::$DATA" and "cert.pem." both open cert.pem.
-    if not rel.strip() or given.is_absolute() or ":" in rel or any(
+    # WHY control characters here: resolve() lets "a\0b" through with Python 3.13 on Windows.
+    if not rel.strip() or given.is_absolute() or ":" in rel or any(ord(c) < 32 for c in rel) or any(
             p != ".." and p.endswith((".", " ")) for p in given.parts):
         raise CouncilError(f"Use a plain relative path inside the repository, not {rel!r}.")
     root = workspace()

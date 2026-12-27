@@ -36,12 +36,12 @@ Drafts come back in one code block. An answer with no block is refused and nothi
 | fast | Groq gpt-oss-20b | Gemini 3.5 Flash-Lite | OpenRouter free router |
 | long (large inputs, `scout`) | Gemini 3.8 Flash | gemini-helium | Gemini 3.5 Flash-Lite |
 
-Since v10, each chain also holds the optional services (NVIDIA, Z.ai, Cloudflare, SambaNova, Cohere) before the OpenRouter router or after it, as listed in `council_core.py`. A service without a key is skipped with no request. `--specialty auto` (the default for `task`) picks the chain from the task's size and words.
+Since v10, each chain also holds the optional services (NVIDIA, Z.ai, Cloudflare, Cohere) before the OpenRouter router or after it, as listed in `council_core.py`. A service without a key is skipped with no request. `--specialty auto` (the default for `task`) picks the chain from the task's size and words.
 
 Ollama comes last in each, when turned on. The reviewer is never the service that wrote the draft, while another is ready. **Free limits** change without notice, so read yours: [Google](https://aistudio.google.com/rate-limit), [Groq](https://console.groq.com/settings/limits), [OpenRouter](https://openrouter.ai/settings/credits). Checked on the official pages on 2026-12-27:
 - **Gemini:** Google publishes no daily numbers: they show only in AI Studio, for each project. The owner's AI Studio showed 20 requests a day for 3.8 Flash and 500 for 3.5 Flash-Lite on 2026-12-17. `gemini-helium`, newer, stable and free, is made "for high-volume workloads": try it in the `fast` chain.
 - **Groq:** its page lists 10 requests a minute, 100 a day and 8,000 tokens a minute for each gpt-oss model, but calls these the paid Developer plan's base limits, so the free ones may be lower. The council asks for answers of at most 4,000 tokens there, and sends Groq questions of at most 12,000 characters; longer ones go to the next service [D15].
-- **Optional services (v10):** Cloudflare Workers AI 10,000 "neurons" a day, then it refuses until the next day; NVIDIA, Z.ai's Flash models and SambaNova publish no numbers; Cohere's trial allows 1,000 calls a month. See D18 for who may train on what is sent.
+- **Optional services (v10):** Cloudflare Workers AI 10,000 "neurons" a day, then it refuses until the next day; NVIDIA and Z.ai's Flash models publish no numbers; SambaNova is in no chain, because it now asks for a payment method; Cohere's trial allows 1,000 calls a month. See D18 for who may train on what is sent.
 - **OpenRouter:** 50 requests a day, 20 a minute. Failed ones count too. Buying $10 of credits raises it to 1,000 a day. That costs money, OpenRouter may let unused credits expire after a year, and it isn't needed.
 
 ## Settings (environment variables)
@@ -49,10 +49,10 @@ Ollama comes last in each, when turned on. The reviewer is never the service tha
 |---|---|---|
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | none | Turns each service on |
 | `AI_COUNCIL_CHAIN_CODING`, `_REASONING`, `_FAST` | table above | Replaces a whole chain, for example `gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b` |
-| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter and Z.ai models |
+| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter and Z.ai models, and SambaNova, which has no free ones |
 | `AI_COUNCIL_OPENROUTER_FREE` | empty | Up to 3 free OpenRouter models, comma-separated, each ending in `:free`, tried in order in one request before the random free router (D27). `models openrouter` lists the free ones |
 | `AI_COUNCIL_TIMEOUT_SECONDS`, `AI_COUNCIL_TOTAL_SECONDS` | 120, 300 | Longest wait for one request, and for a whole command |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `ZAI_API_KEY`, `SAMBANOVA_API_KEY`, `COHERE_API_KEY` | none | The optional services (v10). Cloudflare also needs its account id, which is not a secret |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `ZAI_API_KEY`, `SAMBANOVA_API_KEY`, `COHERE_API_KEY` | none | The optional services (v10). Cloudflare also needs its account id, which is not a secret. SambaNova now costs money, so it is refused unless `AI_COUNCIL_ALLOW_PAID=1` |
 | `AI_COUNCIL_NO_TRAIN` | off | `1` leaves out services that may keep or train on what is sent. Same as `--no-train` |
 | `AI_COUNCIL_STATE`, `AI_COUNCIL_REPORTS` | `~/.ai-council/state.json`, `~/.ai-council/reports` | Where the request counts and rests, and the full reports, are kept |
 | `AI_COUNCIL_WORKSPACE` | the repository holding `ai-council` | The project whose files may be sent and written. Same as `--workspace`. Not the home folder or a whole disk [D17] |
@@ -96,5 +96,5 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `tests/test_council.py` | 72 offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
-| `ci/tests.yml` | A GitHub workflow for the offline tests on Linux and Windows, not switched on (D24) |
+| `../.github/workflows/tests.yml` | The offline tests on Linux and Windows, at each pull request (D24) |
 | `../.claude/skills/ai-council/SKILL.md` | Tells Claude when and how to use it |

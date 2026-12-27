@@ -82,12 +82,14 @@ class CouncilTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         base = f"http://127.0.0.1:{self.server.server_address[1]}"
         fake = {n: replace(p, base_url=f"{base}/{n}") for n, p in core.PROVIDERS.items()}
+        # WHY every service's settings: a real key in this computer's environment changed who was asked.
+        settings = {name for spec in fake.values() for name in (spec.key_env, spec.url_env) if name}
         clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in KEYS}
+                 if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in settings}
         for p in (patch.object(core, "PROVIDERS", fake),
                   patch.dict(os.environ, {**clean, **KEYS, "AI_COUNCIL_WORKSPACE": str(self.root),
                                           "AI_COUNCIL_STATE": str(self.root.parent / f"{self.root.name}.state.json"),
-                                          "NO_PROXY": "127.0.0.1"}, clear=True)):
+                                          "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -260,7 +262,7 @@ class CouncilTest(unittest.TestCase):
     def test_paths_that_are_refused(self):
         for rel in ("../out.py", "/etc/passwd", "", "a/../../b", ".env", ".env.local", ".git/config", "secrets/a.txt",
                     "cert.pem", "credentials.json", "secrets.json", ".aws/credentials", ".ssh/config",
-                    "terraform.tfstate", "cert.pem::$DATA", "cert.pem.", "service_account.json", "a\0b"):
+                    "terraform.tfstate", "cert.pem::$DATA", "cert.pem.", "service_account.json", "a\0b", "a\nb.py"):
             with self.subTest(rel), self.assertRaises(core.CouncilError):
                 core._resolve(rel)
         for rel in (".env.example", "src/secrets.py", "docs/keys.md", "./a.py"):
@@ -446,6 +448,17 @@ class CouncilTest(unittest.TestCase):
         self.refuses("paid model", core.delegate, "x", provider="zai", model="GLM-5")
         core.delegate("x", provider="zai", model="GLM-4.7-Flash")
         self.assertEqual(self.server.seen[-1][2]["Authorization"], "Bearer z-test-key")
+
+    def test_sambanova_costs_money_so_nothing_reaches_it_by_itself(self):
+        for name, chain in core.DEFAULT_CHAINS.items():
+            with self.subTest(name):
+                self.assertFalse([entry for entry in chain if entry.startswith("sambanova/")])
+        os.environ["SAMBANOVA_API_KEY"] = "s-test-key"
+        self.refuses("paid model", core.delegate, "x", provider="sambanova", model="GLM-5.3")
+        self.assertEqual(self.sent_to(), [])
+        os.environ["AI_COUNCIL_ALLOW_PAID"] = "1"
+        core.delegate("x", provider="sambanova", model="GLM-5.3")
+        self.assertEqual(self.sent_to(), ["sambanova"])
 
     def test_v10_cloudflare_account_goes_into_the_address_safely(self):
         base = core.PROVIDERS["cloudflare"].base_url

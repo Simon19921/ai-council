@@ -1,4 +1,4 @@
-# WHY [D24]: switched off. Move this file to .github/workflows/ to run it. The owner's rule is never to merge with a failing check, and the council had never run
+# WHY [D24]: the owner's rule is never to merge with a failing check, and the council had never run
 # on Windows. This runs the offline tests (no key, no network, no quota) on Linux and Windows, with
 # the oldest Python the council supports and a current one.
 name: tests

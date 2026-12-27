@@ -5,7 +5,7 @@ Written by Claude (a project thread in Claude Duet) on 2026-12-27. The work it d
 ## Where things are
 - The owner's ask (2026-12-27): review version 8, build version 9 with the review's fixes, put it in a new repository of its own, and leave a handoff for Claude Code.
 - Review of version 8: the Claude Doc "Review of AI Council version 8" (11 problems, each with its fix).
-- This repository, `Simon19921/ai-council` (private), created 2026-12-27. Version 9 is on the branch `claude/ai-council-v9`, in a draft pull request. Nothing is merged: `main` has only the first README.
+- This repository, `Simon19921/ai-council` (public since 2026-12-27), created 2026-12-27. Versions 9 and 10 are on `main`.
 - The merge pieces are already applied here: `.mcp.json`, `.claude/settings.json`, `.gitignore` and `CLAUDE.md` at the top. The originals stay in `ai-council/merge/` for other projects.
 - No other repository and no setting was changed.
 
@@ -82,8 +82,8 @@ Done so far:
 
 ### v10: next ideas, not done (in order of value)
 1. A tally of which models' answers Claude kept, to reorder the chains over time (a light version of RouteLLM).
-2. Switch on the test workflow (`ai-council/ci/tests.yml`, D24) once GitHub runs jobs in this private repository: on 2026-12-27 GitHub refused to start them because of the account's Actions billing ("recent account payments have failed or your spending limit needs to be increased"). The owner's decision.
+2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers and auto-merge are being added (D29).
 
 ### v10: what the owner does
 - Nothing is required. The optional keys are in START-HERE.md section 2b.
-- First live test after the Claude Code limit resets: `python ai-council/council.py status`, then `test groq`, `test gemini`, and `models NAME` for each new key.
+- 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.
