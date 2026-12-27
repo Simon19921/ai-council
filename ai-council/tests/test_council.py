@@ -659,6 +659,18 @@ class CouncilTest(unittest.TestCase):
         self.assertIn("paid model", core.not_usable("zai", "GLM-4.7-FlashX"))
         self.assertEqual(core.not_usable("zai", "GLM-4.6V-Flash"), "")
 
+    def test_v10_review_findings_each_layer_holds_alone(self):
+        good = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        self.refuses("names another file", core._check_patch, "diff --git a/other.py b/other.py\n" + good, "a.py")
+        self.refuses("not a change", core._check_patch,
+                     "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-x = 1\nGIT binary patch\n+x = 2\n", "a.py")
+        renamed = "diff --git a/.env b/notes.txt\nsimilarity index 90%\nrename from .env\nrename to notes.txt\n-A=1\n"
+        self.assertEqual(core._review_sections(renamed), ([], ["notes.txt"]))
+        (self.root / ".somerc").write_text("token=plain")
+        (self.root / "main.py").write_text("x = 1")
+        core.scout("where?", ["*"])
+        self.assertNotIn("token=plain", self.server.seen[0][1]["messages"][1]["content"])
+
     def test_v10_review_findings_strange_ledger_is_ignored(self):
         for bad in ('{"cooldown": []}', '{"used": []}', '{"cooldown": {"groq/openai/gpt-oss-120b": 1e300}}', "[]"):
             with self.subTest(bad):

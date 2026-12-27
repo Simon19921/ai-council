@@ -76,7 +76,7 @@ Done so far:
 
 - Step 9 (commit "v10: review a change as a diff"): `review [--base main...HEAD] [--focus ...]` / MCP `review_change` (D25). Tests: 63 pass.
 
-- Step 10 (commit "v10: fixes from the independent review"): seven faults the review proved, fixed with tests (D26). Tests: 69 pass, including the MCP tool layer with a stand-in library.
+- Step 10 (commit "v10: fixes from the independent review"): seven faults the review proved, fixed with tests (D26). Tests: 70 pass, including the MCP tool layer with a stand-in library.
 
 ### v10: next ideas, not done (in order of value)
 1. OpenRouter: one request with a `models` list of several `:free` models, refusing any entry without `:free` (keeps D9).

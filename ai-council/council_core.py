@@ -1102,18 +1102,7 @@ def review(base: str = "HEAD", focus: str = "") -> str:
         raise CouncilError(f"git could not run: {exc}") from None
     if done.returncode != 0:
         raise CouncilError(f"git diff failed: {done.stderr.strip()[:300]}")
-    sections = re.split(r"(?m)^(?=diff --git )", done.stdout)
-    kept, left_out = [], []
-    for section in sections:
-        match = re.match(r"diff --git a/(\S+) b/(\S+)", section)
-        if not match:
-            continue
-        rel = match.group(2)
-        if (_is_secret(Path(match.group(1))) or _is_secret(Path(rel))
-                or any(re.search(shape, section) for shape in _SECRET_SHAPES.values())):
-            left_out.append(rel)  # WHY: a secret file's diff, or a key in a diff, is never sent
-            continue
-        kept.append(section)
+    kept, left_out = _review_sections(done.stdout)
     if not kept:
         raise CouncilError("There is no change to review" + (f" (left out: {', '.join(left_out)})." if left_out else "."))
     diff = "".join(kept)
@@ -1126,6 +1115,22 @@ def review(base: str = "HEAD", focus: str = "") -> str:
     note = f" Left out: {', '.join(left_out)}." if left_out else ""
     return (f"[{answer.source}]{_via(answer)} Reviewed {len(kept)} file(s) of the diff against {base}.{note} "
             f"Findings to check, not facts:\n{answer.text.strip()}")
+
+
+def _review_sections(diff: str) -> tuple[list[str], list[str]]:
+    """The diff's per-file sections that may be sent, and the names left out."""
+    kept, left_out = [], []
+    for section in re.split(r"(?m)^(?=diff --git )", diff):
+        match = re.match(r"diff --git a/(\S+) b/(\S+)", section)
+        if not match:
+            continue
+        rel = match.group(2)
+        if (_is_secret(Path(match.group(1))) or _is_secret(Path(rel))
+                or any(re.search(shape, section) for shape in _SECRET_SHAPES.values())):
+            left_out.append(rel)  # WHY: a secret file's diff, or a key in a diff, is never sent
+            continue
+        kept.append(section)
+    return kept, left_out
 
 
 def build(task: str, output_file: str, context_files: list[str] | None = None, rounds: int = 1,
