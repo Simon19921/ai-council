@@ -91,7 +91,7 @@ def main() -> int:
     ask = commands.add_parser("ask", parents=[files], help="ask up to 3 models the same question")
     ask.add_argument("--specialties", nargs="+", metavar="NAME", help="reasoning, coding, fast")
     task = commands.add_parser("task", parents=[files], help="give one model a task")
-    task.add_argument("--specialty", default="coding")
+    task.add_argument("--specialty", default="auto", help="auto (default), reasoning, coding, fast or long")
     task.add_argument("--out", metavar="FILE", help="save the answer as a draft")
     task.add_argument("--model")
     build = commands.add_parser("build", parents=[files], help="draft, review by another model, fix")

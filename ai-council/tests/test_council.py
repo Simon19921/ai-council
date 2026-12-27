@@ -118,7 +118,7 @@ class CouncilTest(unittest.TestCase):
 
     def test_fallback_says_why_and_names_the_real_model(self):
         self.server.answer = lambda p, b, n: (429, {"error": "quota"}, {}) if p != "openrouter" else ok("hi", "maker/real:free")
-        text = core.delegate("question")
+        text = core.delegate("question", "coding")
         self.assertIn("[openrouter/maker/real:free]", text)
         self.assertIn("gemini/gemini-3.8-flash: HTTP 429", text)
         self.assertEqual(self.sent_to(), ["gemini", "groq", "openrouter"])  # a used-up quota is not retried
@@ -128,7 +128,7 @@ class CouncilTest(unittest.TestCase):
             self.server.seen.clear()
             self.server.answer = lambda p, b, n: first if n == 1 else ok("fine")
             with patch.object(core.time, "sleep"):
-                core.delegate("question")
+                core.delegate("question", "coding")
             self.assertEqual(self.sent_to(), ["gemini", "gemini"])
 
     def test_v7_any_half_answer_is_refused(self):
@@ -174,13 +174,13 @@ class CouncilTest(unittest.TestCase):
 
     def test_v7_empty_settings_and_custom_chain(self):
         os.environ.update(AI_COUNCIL_CHAIN_CODING="", AI_COUNCIL_TIMEOUT_SECONDS="")
-        core.delegate("x")
+        core.delegate("x", "coding")
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "gemini/new-model, groq/openai/gpt-oss-20b"
-        core.delegate("x")
+        core.delegate("x", "coding")
         core.delegate("x", provider="gemini", model="asked")
         self.assertEqual([b["model"] for _, b, _ in self.server.seen], ["gemini-3.8-flash", "new-model", "asked"])
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "nobody/x"
-        self.refuses("Unknown provider", core.delegate, "x")
+        self.refuses("Unknown provider", core.delegate, "x", "coding")
 
     def test_status_sends_nothing_and_shows_no_key(self):
         del os.environ["GROQ_API_KEY"]
@@ -349,7 +349,7 @@ class CouncilTest(unittest.TestCase):
         self.assertIn("NOT independent", text)
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "gemini/gemini-3.8-flash"
         self.server.seen.clear()
-        self.refuses("has no model for ollama", core.delegate, "private", provider="ollama")
+        self.refuses("has no model for ollama", core.delegate, "private", "coding", provider="ollama")
         self.assertEqual(self.sent_to(), [])
 
     def test_v8_ollama_ignores_the_system_proxy(self):
@@ -432,7 +432,7 @@ class CouncilTest(unittest.TestCase):
 
     def test_v10_no_train_leaves_out_services_that_may_train(self):
         os.environ["AI_COUNCIL_NO_TRAIN"] = "1"
-        text = core.delegate("private question")
+        text = core.delegate("private question", "coding")
         self.assertEqual(self.sent_to(), ["groq"])
         self.assertIn("may keep or train", text)
         for name, spec in core.PROVIDERS.items():
@@ -459,8 +459,8 @@ class CouncilTest(unittest.TestCase):
 
     def test_v10_a_429_rests_that_model_and_saves_requests(self):
         self.server.answer = lambda p, b, n: (429, {"error": "daily"}, {}) if p == "gemini" else ok("fine")
-        core.delegate("one")
-        core.delegate("two")
+        core.delegate("one", "coding")
+        core.delegate("two", "coding")
         self.assertEqual(self.sent_to(), ["gemini", "groq", "groq"])
         self.assertIn("resting after a 429", core.status())
         self.assertIn("request(s) today", core.status())
@@ -482,6 +482,26 @@ class CouncilTest(unittest.TestCase):
         self.assertIn("NOT offered", core.models("groq"))
         self.assertEqual(self.server.seen[-1][1], {"GET": "/groq/models"})
         self.refuses("NVIDIA_API_KEY is not set", core.models, "nvidia")
+
+    def test_v10_auto_picks_the_chain_and_says_why(self):
+        self.assertEqual(core.route("Review this design: what could fail?")[0], "reasoning")
+        self.assertEqual(core.route("Write a function that parses dates")[0], "coding")
+        self.assertEqual(core.route("Summarize this log")[0], "fast")
+        self.assertEqual(core.route("hello")[0], "reasoning")
+        self.assertEqual(core.route("x", 50_000)[0], "long")
+        self.assertEqual(core.route("Summarize", drafting=True)[0], "coding")
+        self.assertIn("Chain: fast", core.delegate("Summarize this log in five lines"))
+        self.assertEqual(self.sent_to(), ["groq"])
+        self.assertEqual(self.server.seen[0][1]["model"], "openai/gpt-oss-20b")
+
+    def test_v10_large_inputs_go_to_the_long_chain_only(self):
+        for i in range(3):
+            (self.root / f"big{i}.py").write_text("x = 1\n" * 4000)
+        text = core.delegate("Where is x set?", context_files=[f"big{i}.py" for i in range(3)])
+        self.assertIn("Chain: long", text)
+        self.assertEqual(self.sent_to(), ["gemini"])
+        self.refuses("the limit is 40000", core.delegate, "Where?", "reasoning",
+                     context_files=[f"big{i}.py" for i in range(3)])
 
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")

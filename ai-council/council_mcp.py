@@ -53,10 +53,11 @@ def ask_council_parallel(question: str, specialties: list[str] | None = None,
 
 
 @_tool(readOnlyHint=False, destructiveHint=True, openWorldHint=True)
-def delegate_task(prompt: str, specialty: str = "coding", output_file: str | None = None,
+def delegate_task(prompt: str, specialty: str = "auto", output_file: str | None = None,
                   context_files: list[str] | None = None, provider: str | None = None,
                   model: str | None = None, allow_overwrite: bool = False) -> str:
-    """Give one outside model a task. With output_file, its answer is saved as an unverified draft.
+    """Give one outside model a task; specialty "auto" picks the chain from the task and its size.
+    With output_file, its answer is saved as an unverified draft.
     A named provider is the only one used: provider="ollama" sends nothing to the cloud services."""
     return _run(lambda: core.delegate(prompt, specialty, output_file, context_files, provider, model,
                                       allow_overwrite))
