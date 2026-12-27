@@ -87,3 +87,6 @@ The `ai-council` subagent runs on Haiku, reads the council's long output and han
 ### D23. Changes come back as a patch, never applied (v10, 2026-12-27)
 `task --edit FILE` (MCP `propose_edit`) sends the file and saves the model's unified diff as `FILE.ai-council.patch`. Nothing is applied: Claude reads the few changed lines, applies them itself and runs the checks. A patch that names another file, isn't a diff, or targets a file that runs by itself (D8) is refused and nothing is saved; an earlier patch is never replaced. Idea from aider's architect/editor split, with Claude as the architect. **Not chosen:** applying the patch automatically, which would let outside text change code unread (D1).
 
+
+### D24. The tests run on GitHub, on Linux and Windows (v10, 2026-12-27)
+`.github/workflows/tests.yml` runs the offline tests on each pull request and each push to `main`, on Ubuntu and Windows, with Python 3.11 (the oldest supported) and 3.13. No key is used and nothing is sent. WHY: the owner's rule is never to merge with a failing check, and until now nothing had ever run on Windows. Private repositories get free monthly minutes, and these tests take about a minute in all.
