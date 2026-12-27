@@ -13,6 +13,7 @@ WHY this file is built the way it is (full log: DECISIONS.md, numbers in bracket
 from __future__ import annotations
 
 import http.client
+import contextvars
 import json
 import os
 import re
@@ -61,6 +62,15 @@ def _on(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+# WHY a context variable: the MCP server runs each tool in its own thread, so a tool's no_train must
+# not leak into another call the way a changed environment variable would.
+NO_TRAIN = contextvars.ContextVar("no_train", default=False)
+
+
+def no_train() -> bool:
+    return NO_TRAIN.get() or _on("AI_COUNCIL_NO_TRAIN")
+
+
 MAX_PROMPT_CHARS = 60_000    # about 15,000-20,000 tokens: one task, not a whole repository
 MAX_CONTEXT_CHARS = 40_000   # leaves room for the task, the draft and the review findings
 MAX_CONTEXT_FILES = 12
@@ -86,7 +96,7 @@ class Provider:
     may_train: bool = True
     # A second variable the address needs (Cloudflare puts the account id in the URL).
     url_env: str = ""
-    # Only model names matching this are free; others need AI_COUNCIL_ALLOW_PAID [D9].
+    # Only model names fully matching this pattern are free; others need AI_COUNCIL_ALLOW_PAID [D9].
     free_models: str = ""
 
 
@@ -114,7 +124,8 @@ PROVIDERS = {
     "cloudflare": Provider("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1", "CLOUDFLARE_API_TOKEN",
                            24_000, 4_000, may_train=False, url_env="CLOUDFLARE_ACCOUNT_ID"),
     "nvidia": Provider("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 60_000, 8_000),
-    "zai": Provider("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", 60_000, 8_000, free_models="flash"),
+    "zai": Provider("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", 60_000, 8_000,
+                    free_models=r"glm-[0-9.]+v?-flash"),
     "sambanova": Provider("https://api.sambanova.ai/v1", "SAMBANOVA_API_KEY", 30_000, 4_000, may_train=False),
     "cohere": Provider("https://api.cohere.ai/compatibility/v1", "COHERE_API_KEY", 30_000, 4_000),
     "ollama": Provider("http://localhost:11434/v1", may_train=False),
@@ -233,14 +244,15 @@ def not_usable(provider: str, model: str) -> str:
         return f"{spec.key_env} is not set"
     if spec.url_env and not os.getenv(spec.url_env, "").strip():
         return f"{spec.url_env} is not set"
-    if spec.may_train and _on("AI_COUNCIL_NO_TRAIN"):
+    if spec.may_train and no_train():
         return "its free plan may keep or train on what is sent (--no-train is on)"
     if not _on("AI_COUNCIL_ALLOW_PAID"):
         # WHY: with credits on the account, a mistyped model name would spend real money.
         if provider == "openrouter" and not (model == "openrouter/free" or model.endswith(":free")):
             return f"{model} is a paid model (only ':free' models are allowed)"
-        if spec.free_models and spec.free_models not in model.lower():
-            return f"{model} is a paid model (only '{spec.free_models}' models are free here)"
+        # WHY a full match: "GLM-4.7-FlashX" contains "flash" but is a paid model.
+        if spec.free_models and not re.fullmatch(spec.free_models, model, re.IGNORECASE):
+            return f"{model} is a paid model (only names like GLM-4.7-Flash are free here)"
     return ""
 
 
@@ -366,11 +378,19 @@ def _state_path() -> Path:
 
 
 def _load_state() -> dict:
+    """WHY so careful: a file that was cut short or edited by hand must never stop a request."""
     try:
         data = json.loads(_state_path().read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(data, dict):
+        return {}
+    cool = data.get("cooldown")
+    used = data.get("used")
+    day = used.get(_today()) if isinstance(used, dict) else None
+    return {"cooldown": {k: v for k, v in cool.items() if isinstance(v, (int, float)) and v < time.time() + 86_400}
+            if isinstance(cool, dict) else {},
+            "used": {_today(): {k: v for k, v in day.items() if isinstance(v, int)}} if isinstance(day, dict) else {}}
 
 
 def _update_state(change) -> None:
@@ -557,7 +577,9 @@ def workspace() -> Path:
 
 _SECRET_DIRS = {".git", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", "secrets", ".secrets"}
 _SECRET_NAMES = {".npmrc", ".pypirc", ".netrc", "_netrc", ".htpasswd", ".git-credentials", "kubeconfig",
-                 "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
+                 "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+                 # v10, found by its review: password files that `scout --glob '**/*'` would have sent.
+                 ".pgpass", ".my.cnf", ".vault-token", ".dockercfg", ".s3cfg", ".boto"}
 _SECRET_ENDINGS = (".pem", ".key", ".p8", ".p12", ".pfx", ".ppk", ".keystore", ".jks", ".ovpn", ".kdbx",
                    ".tfstate", ".tfvars")
 _EXAMPLE_ENV = {".env.example", ".env.sample", ".env.template"}
@@ -578,6 +600,9 @@ def _is_secret(path: Path) -> bool:
             or any(p.startswith(".env") and p not in _EXAMPLE_ENV for p in parts)
             or name in _SECRET_NAMES
             or name.endswith(_SECRET_ENDINGS)
+            # "production.env", "app.env.local", shell histories and backups of any of these.
+            or bool(re.search(r"\.env(\.|$)", name) and not name.endswith((".example", ".sample", ".template")))
+            or name.endswith(("_history", ".bak", ".orig"))
             # Data files only: a program called secrets.py is normal code.
             or bool(re.fullmatch(r"(secrets?|credentials?|service[-_]?account[^.]*)"
                                  r"(\.(json|ya?ml|toml|ini|txt|csv|xml|properties))?", name)))
@@ -826,7 +851,10 @@ def ask(question: str, specialties: list[str] | None = None, context_files: list
             return exc
 
     with ThreadPoolExecutor(max_workers=len(specialties)) as pool:
-        results = list(pool.map(one, specialties))
+        # Each thread gets a copy of THIS call's context (made here, not in the thread), so a
+        # per-call no_train reaches it too.
+        contexts = [contextvars.copy_context() for _ in specialties]
+        results = list(pool.map(lambda pair: pair[0].run(one, pair[1]), zip(contexts, specialties)))
     answers = [r for r in results if isinstance(r, Answer)]
     if not answers:
         raise CouncilError(str(results[0]))
@@ -912,6 +940,8 @@ def _scout_files(patterns: list[str]) -> tuple[list[str], list[str]]:
             parts = [p.lower() for p in Path(rel).parts]
             if any(p in _SKIP_DIRS or (p.startswith(".") and not pattern.startswith(".")) for p in parts[:-1]):
                 continue
+            if parts[-1].startswith(".") and not Path(pattern).name.startswith("."):
+                continue  # WHY: hidden files are mostly settings and credentials; name them to send them
             try:
                 _resolve(rel)
             except CouncilError:
@@ -975,18 +1005,61 @@ def delegate(task: str, specialty: str = "auto", output_file: str | None = None,
 
 
 def _check_patch(patch: str, rel: str) -> None:
-    """WHY [D23]: a patch is only useful if it changes the one file asked for. One that names other
-    files, or a file that runs by itself, is refused before anything is saved."""
+    """WHY [D23]: a patch is only useful if it changes the one file asked for, as plain text.
+    Every line is read: headers may name only that file, hunks are counted line by line, and git's
+    extras (renames, copies, modes, new or deleted files, binary data) are refused, because
+    `git apply` would carry them out. v10's first check read only the ---/+++ lines and let a
+    rename to conftest.py through (found by the review of v10)."""
     want = Path(rel).as_posix()
-    # Headers come in pairs ("--- a/x" then "+++ b/x"); a removed line such as "-- note" alone isn't one.
-    pairs = re.findall(r"^--- (?:a/)?(\S+)[^\n]*\n\+\+\+ (?:b/)?(\S+)", patch, re.MULTILINE)
-    names = [n for pair in pairs for n in pair]
-    if not names or not re.search(r"^@@ ", patch, re.MULTILINE):
-        raise CouncilError("The model's answer is not a unified diff, so nothing was saved. "
-                           f"Start of its answer:\n{patch[:2000]}")
-    others = sorted({n for n in names if n not in {want, "/dev/null"}})
-    if others:
-        raise CouncilError(f"The patch also changes {', '.join(others)}, not only {rel}. Nothing was saved.")
+    names = {want, f"a/{want}", f"b/{want}"}
+    lines = patch.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    i, hunks = 0, 0
+    refuse = lambda why: CouncilError(f"The patch can't be used ({why}), so nothing was saved. "
+                                      f"Start of the model's answer:\n{patch[:2000]}")
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("diff --git "):
+            if line != f"diff --git a/{want} b/{want}":
+                raise refuse(f"it names another file: {line[11:120]}")
+        elif line.startswith("index "):
+            if not re.fullmatch(r"index [0-9a-f]{4,64}\.\.[0-9a-f]{4,64}( 100644| 100755)?", line):
+                raise refuse("it changes a file's mode")
+        elif line.startswith(("--- ", "+++ ")):
+            if line[4:].split("\t")[0].strip() not in names:
+                raise refuse(f"it names another file: {line[4:120]}")
+        elif line.startswith("@@ "):
+            match = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)
+            if not match:
+                raise refuse("a hunk header is malformed")
+            old, new = int(match.group(1) or 1), int(match.group(2) or 1)
+            hunks += 1
+            while old > 0 or new > 0:
+                i += 1
+                if i >= len(lines):
+                    raise refuse("a hunk ends early")
+                body = lines[i]
+                if body.startswith("\\"):
+                    continue
+                kind = body[:1] or " "
+                if kind == " ":
+                    old, new = old - 1, new - 1
+                elif kind == "-":
+                    old -= 1
+                elif kind == "+":
+                    new -= 1
+                else:
+                    raise refuse("a hunk holds a line that is not a change")
+                if old < 0 or new < 0:
+                    raise refuse("a hunk's line counts are wrong")
+        elif line.startswith("\\") or not line.strip():
+            pass
+        else:
+            raise refuse(f"it holds more than text changes: {line[:80]}")
+        i += 1
+    if not hunks:
+        raise refuse("it is not a unified diff")
 
 
 def edit(task: str, target: str, context_files: list[str] | None = None, provider: str | None = None) -> str:
@@ -1020,7 +1093,10 @@ def review(base: str = "HEAD", focus: str = "") -> str:
     if not re.fullmatch(r"[\w./~^-]{1,100}(\.\.\.?[\w./~^-]{1,100})?", base) or base.startswith("-"):
         raise CouncilError(f"{base!r} is not a branch, commit or range git understands here.")
     try:
-        done = subprocess.run(["git", "-C", str(workspace()), "diff", "--no-color", "--no-ext-diff", base, "--"],
+        # WHY --no-renames: a renamed secret file would show its old lines under its new name.
+        # WHY --relative: only changes inside the workspace, even in a bigger repository.
+        done = subprocess.run(["git", "-C", str(workspace()), "diff", "--no-color", "--no-ext-diff", "--no-renames",
+                               "--relative", base, "--"],
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CouncilError(f"git could not run: {exc}") from None
@@ -1033,7 +1109,8 @@ def review(base: str = "HEAD", focus: str = "") -> str:
         if not match:
             continue
         rel = match.group(2)
-        if _is_secret(Path(rel)) or any(re.search(shape, section) for shape in _SECRET_SHAPES.values()):
+        if (_is_secret(Path(match.group(1))) or _is_secret(Path(rel))
+                or any(re.search(shape, section) for shape in _SECRET_SHAPES.values())):
             left_out.append(rel)  # WHY: a secret file's diff, or a key in a diff, is never sent
             continue
         kept.append(section)

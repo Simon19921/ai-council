@@ -15,7 +15,7 @@ WHY this helper exists [D22]: what the council prints costs the main conversatio
 - Send only the files or globs named in your instructions. Never add one. If the instructions don't say that the owner agreed to send a private repository's files, send no file and say so.
 - Add `--no-train` whenever the instructions say the code is private.
 - Never send a key, a `.env` file or personal data. Never use `--allow-overwrite` unless your instructions say the owner agreed to replace that file.
-- Use `--report` on `ask`, `task`, `build` and `scout`, so the long text goes to a file.
+- Use `--report` on `ask`, `task`, `build`, `scout` and `review`, so the long text goes to a file. `review` sends the project's changes, so the private-repository rule above applies to it too.
 - Run the commands from the folder that holds `ai-council/council.py`. Add `--workspace` with the project's folder when the files belong to another repository.
 - Don't change, apply or run a draft. Don't commit or push.
 

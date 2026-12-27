@@ -560,9 +560,9 @@ class CouncilTest(unittest.TestCase):
         (self.root / "a.py.ai-council.patch").unlink()
         self.server.answer = lambda *_: ok("```diff\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n"
                                           "--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n-a\n+b\n```")
-        self.refuses("also changes other.py", core.edit, "x", "a.py")
+        self.refuses("names another file: a/other.py", core.edit, "x", "a.py")
         self.server.answer = lambda *_: ok("```diff\nI would change x.\n```")
-        self.refuses("not a unified diff", core.edit, "x", "a.py")
+        self.refuses("can't be used", core.edit, "x", "a.py")
         self.assertFalse((self.root / "a.py.ai-council.patch").exists())
         (self.root / "conftest.py").write_text("")
         self.refuses("Only Claude or you", core.edit, "x", "conftest.py")
@@ -587,6 +587,111 @@ class CouncilTest(unittest.TestCase):
         self.assertEqual(self.sent_to(), ["groq"])  # the reasoning chain: a known model from another maker
         self.refuses("not a branch", core.review, "--output=/tmp/x")
         self.refuses("not a branch", core.review, "HEAD; rm -rf /")
+
+    def test_v10_review_findings_patch_tricks_are_refused(self):
+        # Each of these was applied by `git apply` in the review of v10.
+        (self.root / "a.py").write_text("x = 1\n")
+        good = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        tricks = {"rename": "diff --git a/other.py b/conftest.py\nsimilarity index 100%\nrename from other.py\n"
+                            "rename to conftest.py\n",
+                  "mode": "diff --git a/a.py b/a.py\nold mode 100644\nnew mode 100755\n",
+                  "binary": "diff --git a/conftest.py b/conftest.py\nnew file mode 100644\nGIT binary patch\n"
+                            "literal 10\nabcdef\n",
+                  "extra hunk line": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 3\n+extra\n"}
+        for name, extra in tricks.items():
+            with self.subTest(name):
+                self.server.answer = lambda *_, e=extra: ok(f"```diff\n{good}{e}```")
+                self.refuses("can't be used", core.edit, "x", "a.py")
+        self.assertFalse((self.root / "a.py.ai-council.patch").exists())
+        core._check_patch("diff --git a/a.py b/a.py\nindex 1234567..89abcde 100644\n" + good + "\\ No newline at end of file\n", "a.py")
+
+    def test_v10_review_findings_scout_skips_hidden_and_password_files(self):
+        for rel in (".pgpass", ".my.cnf", ".vault-token", "sub/.dockercfg", "config/production.env",
+                    "credentials.json.bak", ".bash_history", "app.env.local"):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text("password=hunter2")
+        (self.root / "main.py").write_text("x = 1")
+        (self.root / "sample.env.example").write_text("PASSWORD=changeme")
+        self.server.answer = lambda *_: ok("main.py:1 - here")
+        core.scout("where?", ["**/*"])
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertNotIn("hunter2", sent)
+        self.assertIn("x = 1", sent)
+        self.assertIn("changeme", sent)
+
+    @unittest.skipIf(subprocess.run(["git", "--version"], capture_output=True).returncode != 0, "needs git")
+    def test_v10_review_findings_review_renames_and_outside_changes(self):
+        repo = self.root
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                        capture_output=True, check=True)
+        git("init", "-q")
+        (repo / ".env").write_text("DB_PASSWORD=hunter2\n")
+        (repo / "outside.txt").write_text("a\n")
+        (repo / "proj").mkdir()
+        (repo / "proj/app.py").write_text("x = 1\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "start")
+        git("mv", ".env", ".env.example")
+        (repo / ".env.example").write_text("DB_PASSWORD=changeme\n")
+        (repo / "outside.txt").write_text("TOKEN=outside-secret\n")
+        (repo / "proj/app.py").write_text("x = 2\n")
+        git("add", "-A")
+        self.server.answer = lambda *_: ok("LGTM")
+        os.environ["AI_COUNCIL_WORKSPACE"] = str(repo / "proj")
+        core.review("HEAD")
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("+x = 2", sent)
+        self.assertNotIn("outside-secret", sent)
+        os.environ["AI_COUNCIL_WORKSPACE"] = str(repo)
+        self.server.seen.clear()
+        core.review("HEAD")
+        self.assertNotIn("hunter2", self.server.seen[0][1]["messages"][1]["content"])
+
+    def test_v10_review_findings_no_train_per_call_and_paid_flashx(self):
+        token = core.NO_TRAIN.set(True)
+        try:
+            core.ask("private?", ["reasoning", "coding"])
+        finally:
+            core.NO_TRAIN.reset(token)
+        self.assertEqual(set(self.sent_to()), {"groq"})  # also inside the ask threads
+        self.assertFalse(core.no_train())
+        os.environ["ZAI_API_KEY"] = "z-test-key"
+        self.assertIn("paid model", core.not_usable("zai", "GLM-4.7-FlashX"))
+        self.assertEqual(core.not_usable("zai", "GLM-4.6V-Flash"), "")
+
+    def test_v10_review_findings_strange_ledger_is_ignored(self):
+        for bad in ('{"cooldown": []}', '{"used": []}', '{"cooldown": {"groq/openai/gpt-oss-120b": 1e300}}', "[]"):
+            with self.subTest(bad):
+                Path(os.environ["AI_COUNCIL_STATE"]).write_text(bad)
+                self.server.seen.clear()
+                self.assertIn("fine", core.delegate("x", provider="groq"))
+                self.assertEqual(self.sent_to(), ["groq"])
+
+    def test_v10_mcp_tools_pass_every_option_and_no_train(self):
+        # WHY a stand-in library: the real MCP library may not be installed where tests run, and the
+        # tool layer was never tested before v10.
+        import types
+        fake = {name: types.ModuleType(name) for name in
+                ("mcp", "mcp.server", "mcp.server.mcpserver", "mcp.server.mcpserver.exceptions", "mcp.types")}
+        class Server:
+            def __init__(self, *a, **k): pass
+            def tool(self, **k): return lambda f: f
+        fake["mcp.server.mcpserver"].MCPServer = Server
+        fake["mcp.server.mcpserver.exceptions"].ToolError = type("ToolError", (Exception,), {})
+        fake["mcp.types"].ToolAnnotations = lambda **k: k
+        with patch.dict(sys.modules, fake):
+            sys.modules.pop("council_mcp", None)
+            import council_mcp
+            seen = []
+            with patch.object(core, "scout", lambda *a: seen.append((a, core.no_train())) or "ok"), \
+                    patch.object(core, "review", lambda *a: seen.append((a, core.no_train())) or "ok"):
+                council_mcp.scout_files("q", ["src/*.py"], no_train=True)
+                council_mcp.review_change("main...HEAD")
+            self.assertEqual(seen, [(("q", ["src/*.py"]), True), (("main...HEAD", ""), False)])
+            self.assertFalse(core.no_train())  # it held for that call only
+            with self.assertRaises(fake["mcp.server.mcpserver.exceptions"].ToolError):
+                council_mcp.delegate_task("x", provider="nobody")
+            sys.modules.pop("council_mcp", None)
 
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")

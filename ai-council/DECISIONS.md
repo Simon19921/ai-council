@@ -95,3 +95,12 @@ It was tried as `.github/workflows/tests.yml` on 2026-12-27, and GitHub didn't s
 ### D25. Review a change as a diff (v10, 2026-12-27)
 `review` (MCP `review_change`) sends `git diff` against `HEAD`, or against a range such as `main...HEAD`, to the reasoning chain (the long chain if it is large), and gets back defects with file:line. Claude wrote the change, so any outside model is an independent reviewer. The diff of a file that may hold secrets, and any section with what looks like a key, is left out and named. The base is checked before git runs, so it can't pass an option to git. Idea from PAL's codereview and precommit. **Limit:** git doesn't show new files until they are added.
 
+### D26. What the review of v10 changed (2026-12-27)
+An independent review of v10 proved seven faults by running them; all are fixed, each with a test:
+- **Patches:** the check read only the `---`/`+++` lines, so `git apply` would have carried out a rename to `conftest.py`, a mode change or a binary file in the same patch. Every line is now read: headers may name only the one file, hunks are counted line by line, and git's extras are refused (D23).
+- **Scout:** `--glob '**/*'` would have sent `.pgpass`, `.my.cnf`, `.vault-token`, `production.env`, shell histories and backups. Hidden files are now left out unless the pattern names them, and those names are secret everywhere (D7, D21).
+- **Review:** a renamed `.env` showed its old lines, and a workspace inside a bigger repository sent changes from outside it. Now `--no-renames`, `--relative`, and both names checked (D25).
+- **MCP:** the tools had no way to leave out services that may train. Each sending tool now takes `no_train`, for that call only; `ask`'s threads get it too (D18).
+- **Z.ai:** "GLM-4.7-FlashX" contains "flash" but costs money. Free names must now match fully (D9).
+- **Ledger:** a cut or hand-edited `state.json` crashed every command. Anything odd in it is now ignored (D19).
+
