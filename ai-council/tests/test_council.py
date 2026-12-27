@@ -482,6 +482,12 @@ class CouncilTest(unittest.TestCase):
         self.assertIn("NOT offered", core.models("groq"))
         self.assertEqual(self.server.seen[-1][1], {"GET": "/groq/models"})
         self.refuses("NVIDIA_API_KEY is not set", core.models, "nvidia")
+        os.environ["OPENROUTER_API_KEY"] = "or-test-key"
+        self.server.listing = lambda p: {"data": [{"id": "a/b:free"}, {"id": "a/paid"}, {"id": "openrouter/free"}]}
+        text = core.models("openrouter")
+        self.assertIn("2 free here; 1 paid", text)
+        self.assertIn("  a/b:free", text)
+        self.assertNotIn("a/paid", text)
 
     def test_v10_auto_picks_the_chain_and_says_why(self):
         self.assertEqual(core.route("Review this design: what could fail?")[0], "reasoning")
@@ -704,6 +710,16 @@ class CouncilTest(unittest.TestCase):
             with self.assertRaises(fake["mcp.server.mcpserver.exceptions"].ToolError):
                 council_mcp.delegate_task("x", provider="nobody")
             sys.modules.pop("council_mcp", None)
+
+    def test_v10_openrouter_tries_chosen_free_models_in_one_request(self):
+        os.environ.update(OPENROUTER_API_KEY="or-test-key",
+                          AI_COUNCIL_OPENROUTER_FREE="good/model:free, paid/model ,x/y:free")
+        core.delegate("x", provider="openrouter")
+        self.assertEqual(self.server.seen[-1][1]["models"], ["good/model:free", "x/y:free", "openrouter/free"])
+        self.assertEqual(len(self.server.seen), 1)
+        os.environ["AI_COUNCIL_OPENROUTER_FREE"] = ""
+        core.delegate("x", provider="openrouter")
+        self.assertNotIn("models", self.server.seen[-1][1])
 
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")

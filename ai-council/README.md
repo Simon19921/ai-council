@@ -49,7 +49,8 @@ Ollama comes last in each, when turned on. The reviewer is never the service tha
 |---|---|---|
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | none | Turns each service on |
 | `AI_COUNCIL_CHAIN_CODING`, `_REASONING`, `_FAST` | table above | Replaces a whole chain, for example `gemini/gemini-3.5-flash-lite, groq/openai/gpt-oss-120b` |
-| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter models |
+| `AI_COUNCIL_ALLOW_PAID` | off | `1` allows paid OpenRouter and Z.ai models |
+| `AI_COUNCIL_OPENROUTER_FREE` | empty | Up to 3 free OpenRouter models, comma-separated, each ending in `:free`, tried in order in one request before the random free router (D27). `models openrouter` lists the free ones |
 | `AI_COUNCIL_TIMEOUT_SECONDS`, `AI_COUNCIL_TOTAL_SECONDS` | 120, 300 | Longest wait for one request, and for a whole command |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `NVIDIA_API_KEY`, `ZAI_API_KEY`, `SAMBANOVA_API_KEY`, `COHERE_API_KEY` | none | The optional services (v10). Cloudflare also needs its account id, which is not a secret |
 | `AI_COUNCIL_NO_TRAIN` | off | `1` leaves out services that may keep or train on what is sent. Same as `--no-train` |
@@ -92,7 +93,7 @@ Keep Claude Code's default (Opus 5.6 on paid plans), and lower `/effort` for sim
 | `council_core.py` | All the logic, with Python's own library only |
 | `council_mcp.py` | Presents the same functions as MCP tools |
 | `requirements.txt` | The MCP library, only for those tools |
-| `tests/test_council.py` | 70 offline tests, against a small local web server |
+| `tests/test_council.py` | 71 offline tests, against a small local web server |
 | `../.claude/agents/ai-council.md` | A small helper (Haiku) that runs the council and returns a short result |
 | `merge/` | The pieces to add to files you already have |
 | `ci/tests.yml` | A GitHub workflow for the offline tests on Linux and Windows, not switched on (D24) |

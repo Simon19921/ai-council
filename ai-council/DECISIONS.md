@@ -104,3 +104,6 @@ An independent review of v10 proved seven faults by running them; all are fixed,
 - **Z.ai:** "GLM-4.7-FlashX" contains "flash" but costs money. Free names must now match fully (D9).
 - **Ledger:** a cut or hand-edited `state.json` crashed every command. Anything odd in it is now ignored (D19).
 
+### D27. Choosing free OpenRouter models (2026-12-27)
+`openrouter/free` picks a random free model. OpenRouter's own page says a `models` list is tried in order within one request and "Requests are priced using the model that was ultimately used", and "To keep a request free, list only `:free` models" (https://openrouter.ai/docs/guides/routing/model-fallbacks, read 2026-12-27). So `AI_COUNCIL_OPENROUTER_FREE` may name up to 3 models; any name not ending in `:free` is dropped, and `openrouter/free` always stays last. WHY: a known good model first, without spending one of the 50 daily requests per try. `models openrouter` shows the free names to pick from.
+

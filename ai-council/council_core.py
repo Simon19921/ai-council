@@ -246,14 +246,26 @@ def not_usable(provider: str, model: str) -> str:
         return f"{spec.url_env} is not set"
     if spec.may_train and no_train():
         return "its free plan may keep or train on what is sent (--no-train is on)"
-    if not _on("AI_COUNCIL_ALLOW_PAID"):
+    if not _on("AI_COUNCIL_ALLOW_PAID") and _is_paid(provider, model):
         # WHY: with credits on the account, a mistyped model name would spend real money.
-        if provider == "openrouter" and not (model == "openrouter/free" or model.endswith(":free")):
-            return f"{model} is a paid model (only ':free' models are allowed)"
-        # WHY a full match: "GLM-4.7-FlashX" contains "flash" but is a paid model.
-        if spec.free_models and not re.fullmatch(spec.free_models, model, re.IGNORECASE):
-            return f"{model} is a paid model (only names like GLM-4.7-Flash are free here)"
+        free = "':free' models" if provider == "openrouter" else "names like GLM-4.7-Flash"
+        return f"{model} is a paid model (only {free} are allowed here)"
     return ""
+
+
+def _openrouter_picks() -> list[str]:
+    """Free OpenRouter models the owner prefers, from AI_COUNCIL_OPENROUTER_FREE (comma list)."""
+    names = [n.strip() for n in os.getenv("AI_COUNCIL_OPENROUTER_FREE", "").split(",") if n.strip()]
+    return [n for n in names if n.endswith(":free") and re.fullmatch(r"[\w.\-/:]{3,120}", n)][:3]
+
+
+def _is_paid(provider: str, model: str) -> bool:
+    """True for a model that costs money on a service that also has free ones [D9]."""
+    if provider == "openrouter":
+        return not (model == "openrouter/free" or model.endswith(":free"))
+    pattern = PROVIDERS[provider].free_models if provider in PROVIDERS else ""
+    # WHY a full match: "GLM-4.7-FlashX" contains "flash" but is a paid model.
+    return bool(pattern) and not re.fullmatch(pattern, model, re.IGNORECASE)
 
 
 def _prompt_limit(provider: str) -> int:
@@ -525,6 +537,11 @@ def call(prompt: str, system: str, specialty: str, deadline: float, provider: st
                                                  {"role": "user", "content": prompt}]}
         if PROVIDERS[name].max_answer_tokens:
             payload["max_completion_tokens"] = PROVIDERS[name].max_answer_tokens
+        if name == "openrouter" and wanted == "openrouter/free" and (picks := _openrouter_picks()):
+            # WHY [D27]: OpenRouter tries a `models` list in order within ONE request, and charges
+            # the model that answered. So the owner's chosen free models go first and the random
+            # free router stays last. Only ':free' names are kept, so it stays free (D9).
+            payload["models"] = [*picks, "openrouter/free"]
         for attempt in (1, 2):
             if time.monotonic() >= deadline:
                 skipped.append(f"{label}: no time left")
@@ -812,7 +829,15 @@ def models(provider: str) -> str:
         lines.append("NOT offered, though a chain uses them: " + ", ".join(missing))
     elif used:
         lines.append("Every model the chains use here is offered.")
-    lines += [f"  {i}" for i in ids[:300]]
+    # WHY split: OpenRouter lists hundreds of models and few are free. Free ones come first, so a
+    # new free model is easy to spot and try with `test openrouter --model NAME`.
+    free = [i for i in ids if not _is_paid(name, i)]
+    paid = [i for i in ids if _is_paid(name, i)]
+    if paid:
+        lines.append(f"{len(free)} free here; {len(paid)} paid, left out unless AI_COUNCIL_ALLOW_PAID is on.")
+    lines += [f"  {i}" for i in free[:300]]
+    if paid and _on("AI_COUNCIL_ALLOW_PAID"):
+        lines += [f"  {i} (paid)" for i in paid[:100]]
     return "\n".join(lines)
 
 
