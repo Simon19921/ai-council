@@ -50,3 +50,16 @@ The council's CLAUDE.md rule applies there: in a private repository, ask the own
 - Whether the cloud proxy adds the key when no Authorization header is sent: the first cloud `test` shows it.
 - Groq's free-plan numbers and whether it counts the answer length against its tokens a minute.
 - Windows: nothing was run there.
+
+## Version 10 (in progress, branch `claude/ai-council-v10`, started 2026-12-27 05:50 UTC)
+The owner asked (2026-12-27): more free models, the council routing each task to the right model by itself, ideas from similar projects, and the biggest possible cut in Claude's own token use, without breaking the plan's rules. Keep improving as long as tokens last; keep this file current.
+
+Plan, in order (each step is committed on its own):
+1. More free providers, each with a "may train on what is sent" flag and a `--no-train` switch: Cloudflare Workers AI, NVIDIA API catalog, Z.ai GLM Flash, SambaNova, Cohere trial (checked on their official pages 2026-12-27; Cerebras, Mistral, Hugging Face, Together, Fireworks, DeepSeek need a card or have no free API; GitHub Models retired 2026-07-30).
+2. A quota ledger with cooldowns in `~/.ai-council/state.json`: after a 429, that model is skipped until it may answer again, so no request is wasted (idea from LiteLLM's router).
+3. Automatic routing: `--specialty auto` picks the chain from the task's words and size; a `long` chain for large inputs (idea from claude-code-router and LiteLLM's context-window fallbacks).
+4. Token savers: `scout` (a long-context free model reads many files and returns only file:line pointers, from consult7), `--report` (full answers go to a file, a short digest comes back), `ask --merge` (a fourth model merges the answers, from PAL/zen consensus).
+5. A Haiku subagent `ai-council` so the council's output stays out of the main conversation.
+6. Skill rewritten as a "send X to Y" table; README, START-HERE, DECISIONS, tests.
+
+Done so far: nothing yet in v10.
