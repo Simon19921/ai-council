@@ -46,6 +46,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             pass  # the client gave up, as the timeout test wants
 
+    def do_GET(self):
+        provider = self.path.split("/")[1]
+        with self.server.lock:
+            self.server.seen.append((provider, {"GET": self.path}, dict(self.headers)))
+        raw = json.dumps(self.server.listing(provider)).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def log_message(self, *args):
         pass
 
@@ -65,6 +75,8 @@ class CouncilTest(unittest.TestCase):
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.seen, self.server.lock = [], threading.Lock()
         self.server.answer = lambda provider, body, number: ok("fine", body["model"])
+        self.server.listing = lambda provider: {"data": [{"id": m} for s in core.DEFAULT_CHAINS
+                                                         for p, m in core.chain_for(s) if p == provider]}
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -74,6 +86,7 @@ class CouncilTest(unittest.TestCase):
                  if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in KEYS}
         for p in (patch.object(core, "PROVIDERS", fake),
                   patch.dict(os.environ, {**clean, **KEYS, "AI_COUNCIL_WORKSPACE": str(self.root),
+                                          "AI_COUNCIL_STATE": str(self.root.parent / f"{self.root.name}.state.json"),
                                           "NO_PROXY": "127.0.0.1"}, clear=True)):
             p.start()
             self.addCleanup(p.stop)
@@ -105,7 +118,7 @@ class CouncilTest(unittest.TestCase):
 
     def test_fallback_says_why_and_names_the_real_model(self):
         self.server.answer = lambda p, b, n: (429, {"error": "quota"}, {}) if p != "openrouter" else ok("hi", "maker/real:free")
-        text = core.delegate("question")
+        text = core.delegate("question", "coding")
         self.assertIn("[openrouter/maker/real:free]", text)
         self.assertIn("gemini/gemini-3.8-flash: HTTP 429", text)
         self.assertEqual(self.sent_to(), ["gemini", "groq", "openrouter"])  # a used-up quota is not retried
@@ -115,7 +128,7 @@ class CouncilTest(unittest.TestCase):
             self.server.seen.clear()
             self.server.answer = lambda p, b, n: first if n == 1 else ok("fine")
             with patch.object(core.time, "sleep"):
-                core.delegate("question")
+                core.delegate("question", "coding")
             self.assertEqual(self.sent_to(), ["gemini", "gemini"])
 
     def test_v7_any_half_answer_is_refused(self):
@@ -161,13 +174,13 @@ class CouncilTest(unittest.TestCase):
 
     def test_v7_empty_settings_and_custom_chain(self):
         os.environ.update(AI_COUNCIL_CHAIN_CODING="", AI_COUNCIL_TIMEOUT_SECONDS="")
-        core.delegate("x")
+        core.delegate("x", "coding")
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "gemini/new-model, groq/openai/gpt-oss-20b"
-        core.delegate("x")
+        core.delegate("x", "coding")
         core.delegate("x", provider="gemini", model="asked")
         self.assertEqual([b["model"] for _, b, _ in self.server.seen], ["gemini-3.8-flash", "new-model", "asked"])
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "nobody/x"
-        self.refuses("Unknown provider", core.delegate, "x")
+        self.refuses("Unknown provider", core.delegate, "x", "coding")
 
     def test_status_sends_nothing_and_shows_no_key(self):
         del os.environ["GROQ_API_KEY"]
@@ -336,7 +349,7 @@ class CouncilTest(unittest.TestCase):
         self.assertIn("NOT independent", text)
         os.environ["AI_COUNCIL_CHAIN_CODING"] = "gemini/gemini-3.8-flash"
         self.server.seen.clear()
-        self.refuses("has no model for ollama", core.delegate, "private", provider="ollama")
+        self.refuses("has no model for ollama", core.delegate, "private", "coding", provider="ollama")
         self.assertEqual(self.sent_to(), [])
 
     def test_v8_ollama_ignores_the_system_proxy(self):
@@ -358,7 +371,9 @@ class CouncilTest(unittest.TestCase):
         self.server.answer = lambda p, b, n: (429, {}, {}) if p == "gemini" else ok(
             "```\nx = 1\n```" if n == 2 else "LGTM", b["model"])
         text = core.build("make x", "a.py")
-        self.assertEqual(self.sent_to(), ["gemini", "groq", "gemini", "openrouter"])
+        # v10: Gemini said 429, so the review doesn't ask it again in the same minutes [D19].
+        self.assertEqual(self.sent_to(), ["gemini", "groq", "openrouter"])
+        self.assertIn("resting after a 429", text)
         self.assertIn("Draft by groq", text)
         self.assertIn("Review by openrouter", text)
         self.assertIn("gemini/gemini-3.8-flash: HTTP 429", text)  # v8 hid the reviewer's skips
@@ -413,6 +428,318 @@ class CouncilTest(unittest.TestCase):
                 core.workspace()
 
 
+    # --- Added in v10 ---
+
+    def test_v10_no_train_leaves_out_services_that_may_train(self):
+        os.environ["AI_COUNCIL_NO_TRAIN"] = "1"
+        text = core.delegate("private question", "coding")
+        self.assertEqual(self.sent_to(), ["groq"])
+        self.assertIn("may keep or train", text)
+        for name, spec in core.PROVIDERS.items():
+            with self.subTest(name):
+                self.assertEqual(spec.may_train, name not in {"groq", "cloudflare", "sambanova", "ollama"})
+
+    def test_v10_new_services_need_their_key_and_only_free_models(self):
+        self.assertIn("CLOUDFLARE_API_TOKEN is not set", core.status())
+        os.environ.update(ZAI_API_KEY="z-test-key", CLOUDFLARE_API_TOKEN="cf-test-key")
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID is not set", core.not_usable("cloudflare", "@cf/x"))
+        self.refuses("paid model", core.delegate, "x", provider="zai", model="GLM-5")
+        core.delegate("x", provider="zai", model="GLM-4.7-Flash")
+        self.assertEqual(self.server.seen[-1][2]["Authorization"], "Bearer z-test-key")
+
+    def test_v10_cloudflare_account_goes_into_the_address_safely(self):
+        base = core.PROVIDERS["cloudflare"].base_url
+        with patch.dict(core.PROVIDERS, {"cloudflare": replace(core.PROVIDERS["cloudflare"],
+                                                               base_url=base + "/acct/{account}")}):
+            os.environ.update(CLOUDFLARE_API_TOKEN="cf-test-key", CLOUDFLARE_ACCOUNT_ID="abc123")
+            core.delegate("x", provider="cloudflare")
+            self.assertEqual(self.server.seen[-1][0], "cloudflare")
+            os.environ["CLOUDFLARE_ACCOUNT_ID"] = "abc@evil.example/x"
+            self.refuses("letters and digits", core.delegate, "x", provider="cloudflare")
+
+    def test_v10_a_429_rests_that_model_and_saves_requests(self):
+        self.server.answer = lambda p, b, n: (429, {"error": "daily"}, {}) if p == "gemini" else ok("fine")
+        core.delegate("one", "coding")
+        core.delegate("two", "coding")
+        self.assertEqual(self.sent_to(), ["gemini", "groq", "groq"])
+        self.assertIn("resting after a 429", core.status())
+        self.assertIn("request(s) today", core.status())
+        state = json.loads(Path(os.environ["AI_COUNCIL_STATE"]).read_text())
+        self.assertNotIn("one", json.dumps(state))  # counts and times only, never what was sent
+
+    def test_v10_groq_says_its_day_is_used_up(self):
+        self.server.answer = lambda p, b, n: (200, ok("fine")[1], {"x-ratelimit-remaining-requests": "0",
+                                                                   "x-ratelimit-reset-requests": "2m30s"})
+        core.delegate("x", provider="groq")
+        self.assertGreater(core.cooling("groq/openai/gpt-oss-120b"), 140)
+        self.assertEqual(core._seconds("1h2m3.5s"), 3723.5)
+        self.assertIsNone(core._seconds("soon"))
+
+    def test_v10_models_lists_what_a_service_offers(self):
+        text = core.models("groq")
+        self.assertIn("Every model the chains use here is offered", text)
+        self.server.listing = lambda p: {"data": [{"id": "something-else"}]}
+        self.assertIn("NOT offered", core.models("groq"))
+        self.assertEqual(self.server.seen[-1][1], {"GET": "/groq/models"})
+        self.refuses("NVIDIA_API_KEY is not set", core.models, "nvidia")
+        os.environ["OPENROUTER_API_KEY"] = "or-test-key"
+        self.server.listing = lambda p: {"data": [{"id": "a/b:free"}, {"id": "a/paid"}, {"id": "openrouter/free"}]}
+        text = core.models("openrouter")
+        self.assertIn("2 free here; 1 paid", text)
+        self.assertIn("  a/b:free", text)
+        self.assertNotIn("a/paid", text)
+
+    def test_v10_auto_picks_the_chain_and_says_why(self):
+        self.assertEqual(core.route("Review this design: what could fail?")[0], "reasoning")
+        self.assertEqual(core.route("Write a function that parses dates")[0], "coding")
+        self.assertEqual(core.route("Summarize this log")[0], "fast")
+        self.assertEqual(core.route("hello")[0], "reasoning")
+        self.assertEqual(core.route("x", 50_000)[0], "long")
+        self.assertEqual(core.route("Summarize", drafting=True)[0], "coding")
+        self.assertIn("Chain: fast", core.delegate("Summarize this log in five lines"))
+        self.assertEqual(self.sent_to(), ["groq"])
+        self.assertEqual(self.server.seen[0][1]["model"], "openai/gpt-oss-20b")
+
+    def test_v10_large_inputs_go_to_the_long_chain_only(self):
+        for i in range(3):
+            (self.root / f"big{i}.py").write_text("x = 1\n" * 4000)
+        text = core.delegate("Where is x set?", context_files=[f"big{i}.py" for i in range(3)])
+        self.assertIn("Chain: long", text)
+        self.assertEqual(self.sent_to(), ["gemini"])
+        self.refuses("the limit is 40000", core.delegate, "Where?", "reasoning",
+                     context_files=[f"big{i}.py" for i in range(3)])
+
+    def test_v10_merge_gives_one_short_text_and_keeps_the_rest(self):
+        os.environ["AI_COUNCIL_REPORTS"] = str(self.root.parent / f"{self.root.name}-reports")
+        self.server.answer = lambda p, b, n: ok("Agreed: yes" if "Merge them" in b["messages"][1]["content"]
+                                                 else f"Answer from {p}. Long reasoning.", b["model"])
+        text = core.ask("Which cache?", ["reasoning", "coding"], merge=True)
+        self.assertTrue(text.startswith("## merged by"))
+        self.assertIn("Agreed: yes", text)
+        self.assertNotIn("Long reasoning", text)
+        report = Path(text.rsplit("Full answers: ", 1)[1].strip())
+        self.assertIn("Long reasoning", report.read_text())
+        self.assertNotIn(self.root, report.parents)  # never inside the project
+        judge = self.sent_to()[-1]
+        self.assertNotIn(judge, self.sent_to()[:-1])  # the merge comes from another service
+
+    def test_v10_report_keeps_warnings_and_moves_the_rest_out(self):
+        os.environ["AI_COUNCIL_REPORTS"] = str(self.root.parent / f"{self.root.name}-reports")
+        long_text = "[groq/x] 3 lines saved in a.py. The file has ``` or ~~~ lines inside: check.\n" + \
+                    "\n".join(f"detail {i}" for i in range(200)) + "\nNOT independent: the same model wrote and reviewed it."
+        text = core.short(long_text, "build")
+        self.assertIn("lines inside", text)
+        self.assertIn("NOT independent", text)
+        self.assertNotIn("detail 150", text)
+        self.assertIn("detail 150", Path(text.rsplit("Full text: ", 1)[1]).read_text())
+
+    def test_v10_scout_points_to_lines_and_leaves_secrets_out(self):
+        (self.root / "src").mkdir()
+        (self.root / "src/a.py").write_text("x = 1\ny = 2\n")
+        (self.root / "src/secrets.json").write_text("{}")
+        (self.root / "src/key.py").write_text("KEY = 'AKIA" + "A" * 16 + "'")
+        (self.root / "node_modules/lib").mkdir(parents=True)
+        (self.root / "node_modules/lib/b.py").write_text("z = 3")
+        self.server.answer = lambda p, b, n: ok("src/a.py:2 - y is set here")
+        text = core.scout("Where is y set?", ["**/*.py", "src/*.json"])
+        self.assertEqual(self.sent_to(), ["gemini"])
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("2: y = 2", sent)  # numbered lines, so the answer can point to them
+        self.assertNotIn("z = 3", sent)
+        self.assertNotIn("AKIA", sent)
+        self.assertIn("secrets.json (may hold secrets)", text)
+        self.assertIn("key.py (looks like it holds a key)", text)
+        self.assertIn("Read 1 file(s)", text)
+        self.refuses("relative pattern", core.scout, "x", ["../**/*.py"])
+        self.refuses("No file matched", core.scout, "x", ["*.none"])
+        self.assertEqual(len(self.server.seen), 1)
+
+    def test_v10_edit_saves_a_patch_and_never_applies_it(self):
+        (self.root / "a.py").write_text("x = 1\n-- note\n")
+        diff = "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-x = 1\n+x = 2\n--- note\n+-- better note\n"
+        self.server.answer = lambda *_: ok(f"```diff\n{diff}```")
+        text = core.edit("make x 2", "a.py")
+        self.assertIn("Not applied", text)
+        self.assertEqual((self.root / "a.py").read_text(), "x = 1\n-- note\n")  # untouched
+        self.assertEqual((self.root / "a.py.ai-council.patch").read_text(), diff)
+        self.refuses("already exists", core.edit, "again", "a.py")  # an earlier patch is never replaced
+        (self.root / "a.py.ai-council.patch").unlink()
+        self.server.answer = lambda *_: ok("```diff\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n"
+                                          "--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n-a\n+b\n```")
+        self.refuses("names another file: a/other.py", core.edit, "x", "a.py")
+        self.server.answer = lambda *_: ok("```diff\nI would change x.\n```")
+        self.refuses("can't be used", core.edit, "x", "a.py")
+        self.assertFalse((self.root / "a.py.ai-council.patch").exists())
+        (self.root / "conftest.py").write_text("")
+        self.refuses("Only Claude or you", core.edit, "x", "conftest.py")
+        self.refuses("doesn't exist", core.edit, "x", "new.py")
+
+    @unittest.skipIf(subprocess.run(["git", "--version"], capture_output=True).returncode != 0, "needs git")
+    def test_v10_review_sends_the_diff_without_secrets(self):
+        git = lambda *a: subprocess.run(["git", "-C", str(self.root), *a], capture_output=True, check=True)
+        git("init", "-q")
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start")
+        (self.root / "app.py").write_text("x = 1\n")
+        (self.root / ".env.local").write_text("SECRET=1\n")
+        (self.root / "cfg.py").write_text("KEY = 'AKIA" + "A" * 16 + "'\n")
+        git("add", "-A")
+        self.server.answer = lambda *_: ok("app.py:1 - x should be 2")
+        text = core.review("HEAD")
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("+x = 1", sent)
+        self.assertNotIn("SECRET", sent)
+        self.assertNotIn("AKIA", sent)
+        self.assertIn("Left out: .env.local, cfg.py", text)
+        self.assertEqual(self.sent_to(), ["groq"])  # the reasoning chain: a known model from another maker
+        self.refuses("not a branch", core.review, "--output=/tmp/x")
+        self.refuses("not a branch", core.review, "HEAD; rm -rf /")
+
+    def test_v10_review_findings_patch_tricks_are_refused(self):
+        # Each of these was applied by `git apply` in the review of v10.
+        (self.root / "a.py").write_text("x = 1\n")
+        good = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        tricks = {"rename": "diff --git a/other.py b/conftest.py\nsimilarity index 100%\nrename from other.py\n"
+                            "rename to conftest.py\n",
+                  "mode": "diff --git a/a.py b/a.py\nold mode 100644\nnew mode 100755\n",
+                  "binary": "diff --git a/conftest.py b/conftest.py\nnew file mode 100644\nGIT binary patch\n"
+                            "literal 10\nabcdef\n",
+                  "extra hunk line": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 3\n+extra\n"}
+        for name, extra in tricks.items():
+            with self.subTest(name):
+                self.server.answer = lambda *_, e=extra: ok(f"```diff\n{good}{e}```")
+                self.refuses("can't be used", core.edit, "x", "a.py")
+        self.assertFalse((self.root / "a.py.ai-council.patch").exists())
+        core._check_patch("diff --git a/a.py b/a.py\nindex 1234567..89abcde 100644\n" + good + "\\ No newline at end of file\n", "a.py")
+
+    def test_v10_review_findings_scout_skips_hidden_and_password_files(self):
+        for rel in (".pgpass", ".my.cnf", ".vault-token", "sub/.dockercfg", "config/production.env",
+                    "credentials.json.bak", ".bash_history", "app.env.local"):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text("password=hunter2")
+        (self.root / "main.py").write_text("x = 1")
+        (self.root / "sample.env.example").write_text("PASSWORD=changeme")
+        self.server.answer = lambda *_: ok("main.py:1 - here")
+        core.scout("where?", ["**/*"])
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertNotIn("hunter2", sent)
+        self.assertIn("x = 1", sent)
+        self.assertIn("changeme", sent)
+
+    @unittest.skipIf(subprocess.run(["git", "--version"], capture_output=True).returncode != 0, "needs git")
+    def test_v10_review_findings_review_renames_and_outside_changes(self):
+        repo = self.root
+        git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                        capture_output=True, check=True)
+        git("init", "-q")
+        (repo / ".env").write_text("DB_PASSWORD=hunter2\n")
+        (repo / "outside.txt").write_text("a\n")
+        (repo / "proj").mkdir()
+        (repo / "proj/app.py").write_text("x = 1\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "start")
+        git("mv", ".env", ".env.example")
+        (repo / ".env.example").write_text("DB_PASSWORD=changeme\n")
+        (repo / "outside.txt").write_text("TOKEN=outside-secret\n")
+        (repo / "proj/app.py").write_text("x = 2\n")
+        git("add", "-A")
+        self.server.answer = lambda *_: ok("LGTM")
+        os.environ["AI_COUNCIL_WORKSPACE"] = str(repo / "proj")
+        core.review("HEAD")
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("+x = 2", sent)
+        self.assertNotIn("outside-secret", sent)
+        os.environ["AI_COUNCIL_WORKSPACE"] = str(repo)
+        self.server.seen.clear()
+        core.review("HEAD")
+        self.assertNotIn("hunter2", self.server.seen[0][1]["messages"][1]["content"])
+
+    def test_v10_review_findings_no_train_per_call_and_paid_flashx(self):
+        token = core.NO_TRAIN.set(True)
+        try:
+            core.ask("private?", ["reasoning", "coding"])
+        finally:
+            core.NO_TRAIN.reset(token)
+        self.assertEqual(set(self.sent_to()), {"groq"})  # also inside the ask threads
+        self.assertFalse(core.no_train())
+        os.environ["ZAI_API_KEY"] = "z-test-key"
+        self.assertIn("paid model", core.not_usable("zai", "GLM-4.7-FlashX"))
+        self.assertEqual(core.not_usable("zai", "GLM-4.6V-Flash"), "")
+
+    def test_v10_review_findings_each_layer_holds_alone(self):
+        good = "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        self.refuses("names another file", core._check_patch, "diff --git a/other.py b/other.py\n" + good, "a.py")
+        self.refuses("not a change", core._check_patch,
+                     "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-x = 1\nGIT binary patch\n+x = 2\n", "a.py")
+        renamed = "diff --git a/.env b/notes.txt\nsimilarity index 90%\nrename from .env\nrename to notes.txt\n-A=1\n"
+        kept, left_out = core._review_sections(renamed)
+        self.assertEqual((kept, len(left_out)), ([], 1))
+        (self.root / ".somerc").write_text("token=plain")
+        (self.root / "main.py").write_text("x = 1")
+        core.scout("where?", ["*"])
+        self.assertNotIn("token=plain", self.server.seen[0][1]["messages"][1]["content"])
+
+    def test_v10_second_review_findings(self):
+        self.refuses("names another file", core._check_patch,
+                     "--- sub/x.py\n+++ sub/x.py\n@@ -1 +1 @@\n-a\n+b\n", "sub/x.py")
+        self.refuses("names another file", core._check_patch,
+                     "--- /dev/null\n+++ b/a.py\n@@ -0,0 +1 @@\n+b\n", "a.py")
+        core._check_patch("--- a/sub/x.py\n+++ b/sub/x.py\n@@ -1 +1 @@\n-a\n+b\n", "sub/x.py")
+        spaced = "diff --git a/x b/prod settings.env b/x b/prod settings.env\n--- a/x\n+DB_PASSWORD=hunter2\n"
+        self.assertEqual(core._review_sections(spaced), ([], ["x b/prod settings.env"]))
+        odd = 'diff --git "a/x\\ty" "b/x\\ty"\n+A=1\n'
+        self.assertEqual(core._review_sections(odd)[0], [])
+        Path(os.environ["AI_COUNCIL_STATE"]).write_text("[" * 200_000)
+        self.assertEqual(core.cooling("groq/x"), 0.0)
+
+    def test_v10_review_findings_strange_ledger_is_ignored(self):
+        for bad in ('{"cooldown": []}', '{"used": []}', '{"cooldown": {"groq/openai/gpt-oss-120b": 1e300}}', "[]"):
+            with self.subTest(bad):
+                Path(os.environ["AI_COUNCIL_STATE"]).write_text(bad)
+                self.server.seen.clear()
+                self.assertIn("fine", core.delegate("x", provider="groq"))
+                self.assertEqual(self.sent_to(), ["groq"])
+
+    def test_v10_mcp_tools_pass_every_option_and_no_train(self):
+        # WHY a stand-in library: the real MCP library may not be installed where tests run, and the
+        # tool layer was never tested before v10.
+        import types
+        fake = {name: types.ModuleType(name) for name in
+                ("mcp", "mcp.server", "mcp.server.mcpserver", "mcp.server.mcpserver.exceptions", "mcp.types")}
+        class Server:
+            def __init__(self, *a, **k): pass
+            def tool(self, **k): return lambda f: f
+        fake["mcp.server.mcpserver"].MCPServer = Server
+        fake["mcp.server.mcpserver.exceptions"].ToolError = type("ToolError", (Exception,), {})
+        fake["mcp.types"].ToolAnnotations = lambda **k: k
+        with patch.dict(sys.modules, fake):
+            sys.modules.pop("council_mcp", None)
+            import council_mcp
+            seen = []
+            with patch.object(core, "scout", lambda *a: seen.append((a, core.no_train())) or "ok"), \
+                    patch.object(core, "review", lambda *a: seen.append((a, core.no_train())) or "ok"):
+                council_mcp.scout_files("q", ["src/*.py"], no_train=True)
+                council_mcp.review_change("main...HEAD")
+            self.assertEqual(seen, [(("q", ["src/*.py"]), True), (("main...HEAD", ""), False)])
+            self.assertFalse(core.no_train())  # it held for that call only
+            with self.assertRaises(fake["mcp.server.mcpserver.exceptions"].ToolError):
+                council_mcp.delegate_task("x", provider="nobody")
+            sys.modules.pop("council_mcp", None)
+
+    def test_v10_openrouter_tries_chosen_free_models_in_one_request(self):
+        os.environ.update(OPENROUTER_API_KEY="or-test-key",
+                          AI_COUNCIL_OPENROUTER_FREE="good/model:free, paid/model ,x/y:free")
+        core.delegate("x", provider="openrouter")
+        self.assertEqual(self.server.seen[-1][1]["models"], ["good/model:free", "x/y:free", "openrouter/free"])
+        self.assertEqual(len(self.server.seen), 1)
+        os.environ["AI_COUNCIL_OPENROUTER_FREE"] = ""
+        core.delegate("x", provider="openrouter")
+        self.assertNotIn("models", self.server.seen[-1][1])
+
+    def test_v10_a_broken_ledger_never_stops_a_request(self):
+        Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")
+        self.assertIn("fine", core.delegate("x"))
+
+
 class CommandTest(unittest.TestCase):
     def run_command(self, *args, **env):
         base = {k: v for k, v in os.environ.items() if k not in KEYS}
@@ -434,7 +761,10 @@ class CommandTest(unittest.TestCase):
             for argv, name in ((["task", "t", "--provider", "ollama", "--out", "n.py", "--allow-overwrite"], "delegate"),
                                (["build", "t", "--out", "n.py", "--provider", "ollama", "--rounds", "2"], "build"),
                                (["test", "gemini", "--model", "m"], "test_provider"),
-                               (["ask", "q", "--workspace", folder], "ask")):
+                               (["ask", "q", "--workspace", folder], "ask"),
+                               (["ask", "q", "--merge", "--no-train"], "ask"),
+                               (["scout", "q", "--glob", "src/*.py", "--report"], "scout"),
+                               (["task", "t", "--edit", "a.py", "--provider", "groq"], "edit")):
                 calls.clear()
                 with self.subTest(argv), patch.object(council.sys, "argv", ["council.py", *argv]), \
                         patch.object(core, name, fake), patch("sys.stdout"), \
@@ -446,6 +776,12 @@ class CommandTest(unittest.TestCase):
                         self.assertEqual((calls[0][3], calls[0][4]), (2, "ollama"))
                     elif name == "test_provider":
                         self.assertEqual(calls[0], ("gemini", "fast", "m"))
+                    elif name == "edit":
+                        self.assertEqual(calls[0], ("t", "a.py", None, "groq"))
+                    elif name == "scout":
+                        self.assertEqual(calls[0], ("q", ["src/*.py"]))
+                    elif "--merge" in argv:
+                        self.assertEqual((calls[0][3], os.environ.get("AI_COUNCIL_NO_TRAIN")), (True, "1"))
                     else:
                         self.assertEqual(os.environ["AI_COUNCIL_WORKSPACE"], folder)
 
@@ -477,15 +813,24 @@ class CommandTest(unittest.TestCase):
         settings = json.loads((merge / "settings.json").read_text())
         mcp = json.loads((merge / "mcp.json").read_text())
         self.assertIn("ai-council", mcp["mcpServers"])
-        tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build"}
+        tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build",
+                 "scout_files", "propose_edit", "review_change"}
         rules = [r for group in settings["permissions"].values() for r in group]
         self.assertEqual({r.split("__")[-1] for r in rules if r.startswith("mcp__ai-council__")}, tools)
-        for command in ("test", "ask", "task", "build"):
+        for command in ("test", "ask", "task", "build", "scout", "review"):
             for python in ("python", "python3"):
                 self.assertIn(f"Bash({python} ai-council/council.py {command} *)", settings["permissions"]["ask"])
         mcp_text = (HERE / "council_mcp.py").read_text()
         for tool in tools:
             self.assertIn(f"def {tool}(", mcp_text)
+
+    def test_v10_root_settings_match_the_merge_files(self):
+        for name, own in (("settings.json", HERE.parent / ".claude/settings.json"), ("mcp.json", HERE.parent / ".mcp.json")):
+            if not own.exists():
+                self.skipTest("the package is not installed in its own repository here")
+            mine, merge = json.loads(own.read_text()), json.loads((HERE / "merge" / name).read_text())
+            mine.pop("_why", None), merge.pop("_why", None)
+            self.assertEqual(mine, merge, name)
 
     def test_missing_library_is_explained(self):
         with tempfile.TemporaryDirectory() as home:

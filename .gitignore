@@ -2,6 +2,7 @@
 # WHY nothing more: the project's own .gitignore already decides about .env files and Python.
 *.ai-council.bak
 *.ai-council.tmp
+*.ai-council.patch
 
 # Python
 __pycache__/

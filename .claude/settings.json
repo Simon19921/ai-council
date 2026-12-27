@@ -5,13 +5,18 @@
     "allow": [
       "mcp__ai-council__council_status",
       "Bash(python ai-council/council.py status)",
-      "Bash(python3 ai-council/council.py status)"
+      "Bash(python3 ai-council/council.py status)",
+      "Bash(python ai-council/council.py models *)",
+      "Bash(python3 ai-council/council.py models *)"
     ],
     "ask": [
       "mcp__ai-council__council_test_provider",
       "mcp__ai-council__ask_council_parallel",
       "mcp__ai-council__delegate_task",
       "mcp__ai-council__peer_review_build",
+      "mcp__ai-council__scout_files",
+      "mcp__ai-council__propose_edit",
+      "mcp__ai-council__review_change",
       "Bash(python ai-council/council.py test *)",
       "Bash(python ai-council/council.py ask *)",
       "Bash(python ai-council/council.py task *)",
@@ -19,7 +24,13 @@
       "Bash(python3 ai-council/council.py test *)",
       "Bash(python3 ai-council/council.py ask *)",
       "Bash(python3 ai-council/council.py task *)",
-      "Bash(python3 ai-council/council.py build *)"
+      "Bash(python3 ai-council/council.py build *)",
+      "Bash(python ai-council/council.py scout *)",
+      "Bash(python3 ai-council/council.py scout *)",
+      "Bash(python ai-council/council.py review *)",
+      "Bash(python ai-council/council.py review)",
+      "Bash(python3 ai-council/council.py review *)",
+      "Bash(python3 ai-council/council.py review)"
     ],
     "deny": [
       "Read(.env)",
