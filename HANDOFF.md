@@ -86,5 +86,4 @@ Done so far:
 
 ### v10: what the owner does
 - Nothing is required. The optional keys are in START-HERE.md section 2b.
-- 2026-12-27, first live tests in the cloud: Groq and NVIDIA answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced. Cloudflare is not tested yet (needs a new session).
-- First live test after the Claude Code limit resets: `python ai-council/council.py status`, then `test groq`, `test gemini`, and `models NAME` for each new key.
+- 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.
