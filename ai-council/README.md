@@ -36,12 +36,12 @@ Drafts come back in one code block. An answer with no block is refused and nothi
 | fast | Groq gpt-oss-20b | Gemini 3.5 Flash-Lite | OpenRouter free router |
 | long (large inputs, `scout`) | Gemini 3.8 Flash | gemini-helium | Gemini 3.5 Flash-Lite |
 
-Since v10, each chain also holds the optional services (NVIDIA, Z.ai, Cloudflare, SambaNova, Cohere) before the OpenRouter router or after it, as listed in `council_core.py`. A service without a key is skipped with no request. `--specialty auto` (the default for `task`) picks the chain from the task's size and words.
+Since v10, each chain also holds the optional services (NVIDIA, Z.ai, Cloudflare, Cohere) before the OpenRouter router or after it, as listed in `council_core.py`. A service without a key is skipped with no request. `--specialty auto` (the default for `task`) picks the chain from the task's size and words.
 
 Ollama comes last in each, when turned on. The reviewer is never the service that wrote the draft, while another is ready. **Free limits** change without notice, so read yours: [Google](https://aistudio.google.com/rate-limit), [Groq](https://console.groq.com/settings/limits), [OpenRouter](https://openrouter.ai/settings/credits). Checked on the official pages on 2026-12-27:
 - **Gemini:** Google publishes no daily numbers: they show only in AI Studio, for each project. The owner's AI Studio showed 20 requests a day for 3.8 Flash and 500 for 3.5 Flash-Lite on 2026-12-17. `gemini-helium`, newer, stable and free, is made "for high-volume workloads": try it in the `fast` chain.
 - **Groq:** its page lists 10 requests a minute, 100 a day and 8,000 tokens a minute for each gpt-oss model, but calls these the paid Developer plan's base limits, so the free ones may be lower. The council asks for answers of at most 4,000 tokens there, and sends Groq questions of at most 12,000 characters; longer ones go to the next service [D15].
-- **Optional services (v10):** Cloudflare Workers AI 10,000 "neurons" a day, then it refuses until the next day; NVIDIA, Z.ai's Flash models and SambaNova publish no numbers; Cohere's trial allows 1,000 calls a month. See D18 for who may train on what is sent.
+- **Optional services (v10):** Cloudflare Workers AI 10,000 "neurons" a day, then it refuses until the next day; NVIDIA and Z.ai's Flash models publish no numbers; SambaNova is in no chain, because it now asks for a payment method; Cohere's trial allows 1,000 calls a month. See D18 for who may train on what is sent.
 - **OpenRouter:** 50 requests a day, 20 a minute. Failed ones count too. Buying $10 of credits raises it to 1,000 a day. That costs money, OpenRouter may let unused credits expire after a year, and it isn't needed.
 
 ## Settings (environment variables)

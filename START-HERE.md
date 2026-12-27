@@ -47,12 +47,11 @@ No payment card is needed. Never paste a key in a chat.
 3. Close and reopen your terminal and editor.
 
 ## 2b. Optional: more free services (v10)
-Each one adds free requests when the others are used up. None needs a card. Add a key the same way as above: a **Network secret** for its website, and a placeholder line in **Environment variables**.
+Each one adds free requests when the others are used up. None needs a card. (SambaNova was listed here: since it asks for a payment method, don't use it.) Add a key the same way as above: a **Network secret** for its website, and a placeholder line in **Environment variables**.
 
 | Service | Get a key | Website for the secret | Variable line | Fine for private code? |
 |---|---|---|---|---|
 | Cloudflare Workers AI | [Cloudflare's guide](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/): an API token with Workers AI rights, and your account id | `api.cloudflare.com` | `CLOUDFLARE_API_TOKEN=from-network-secret` and `CLOUDFLARE_ACCOUNT_ID=` followed by your account id (not a secret) | Yes |
-| SambaNova | [SambaNova's docs](https://docs.sambanova.ai/docs/en/models/rate-limits). Never add a payment method: the account then stops being free | `api.sambanova.ai` | `SAMBANOVA_API_KEY=from-network-secret` | Yes |
 | NVIDIA | [build.nvidia.com](https://build.nvidia.com/llms.txt) | `integrate.api.nvidia.com` | `NVIDIA_API_KEY=from-network-secret` | No: kept 30 days, may train |
 | Z.ai (GLM Flash) | [Z.ai's docs](https://docs.z.ai/guides/overview/pricing) | `api.z.ai` | `ZAI_API_KEY=from-network-secret` | No: may train |
 | Cohere (trial, 1,000 a month) | [Cohere's docs](https://docs.cohere.com/v2/docs/rate-limits) | `api.cohere.ai` | `COHERE_API_KEY=from-network-secret` | Unclear: treated as no |

@@ -82,8 +82,10 @@ class CouncilTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         base = f"http://127.0.0.1:{self.server.server_address[1]}"
         fake = {n: replace(p, base_url=f"{base}/{n}") for n, p in core.PROVIDERS.items()}
+        # WHY every service's settings: a real key in this computer's environment changed who was asked.
+        settings = {name for spec in fake.values() for name in (spec.key_env, spec.url_env) if name}
         clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in KEYS}
+                 if not k.startswith(("AI_COUNCIL_", "OLLAMA_")) and k not in settings}
         for p in (patch.object(core, "PROVIDERS", fake),
                   patch.dict(os.environ, {**clean, **KEYS, "AI_COUNCIL_WORKSPACE": str(self.root),
                                           "AI_COUNCIL_STATE": str(self.root.parent / f"{self.root.name}.state.json"),
