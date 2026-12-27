@@ -796,8 +796,10 @@ def test_provider(provider: str, specialty: str = "fast", model: str | None = No
     return f"{answer.source} works. It answered {answer.text.strip()[:40]!r}."
 
 
-def ask(question: str, specialties: list[str] | None = None, context_files: list[str] | None = None) -> str:
-    """Ask up to three models at once, each from another provider when possible."""
+def ask(question: str, specialties: list[str] | None = None, context_files: list[str] | None = None,
+        merge: bool = False) -> str:
+    """Ask up to three models at once, each from another provider when possible. With `merge`, a
+    fourth model joins the answers into one short text [D21]."""
     deadline = new_deadline()
     ready = {s: [p for p, m in chain_for(s) if not not_usable(p, m)] for s in DEFAULT_CHAINS}
     if not specialties:
@@ -829,11 +831,123 @@ def ask(question: str, specialties: list[str] | None = None, context_files: list
         raise CouncilError(str(results[0]))
     parts = [f"## {s}: {r.source}{_via(r)}\n{r.text.strip()}" if isinstance(r, Answer)
              else f"## {s}: no answer\n{r}" for s, r in zip(specialties, results)]
-    models = len({a.family for a in answers})
-    parts.append(f"{len(answers)} answer(s) from {models} different model(s)."
-                 + (" Answers from the same model are not independent." if models < len(answers) else "")
-                 + " Opinions, not proof: check them in the code.")
-    return "\n\n".join(parts)
+    distinct = len({a.family for a in answers})
+    footer = (f"{len(answers)} answer(s) from {distinct} different model(s)."
+              + (" Answers from the same model are not independent." if distinct < len(answers) else "")
+              + " Opinions, not proof: check them in the code.")
+    parts.append(footer)
+    full = "\n\n".join(parts)
+    if not merge or len(answers) < 2:
+        return full
+    # WHY a merge [D21, idea from PAL/zen "consensus" and consult7's judge]: Claude reads one short
+    # text instead of three answers. Each model's own position is kept word for word, so a view
+    # held by one model can't disappear in the merge, and the full answers are kept in a file.
+    panel = "".join(_fence(f"ANSWER from {a.source}", a.text.strip()) for a in answers)
+    try:
+        judge = call(f"{UNTRUSTED}Question:\n{question}\n\nAnswers from a panel:{panel}\nMerge them.",
+                     "You merge a panel's answers for a busy engineer. Write, in at most 200 words: "
+                     "'Agreed:' the points all answers share; 'Disagreed:' each disagreement, naming who holds "
+                     "which side; 'Positions:' one line per answer quoting its first sentence word for word; "
+                     "'Check:' the factual claims worth verifying in the code. Add nothing of your own.",
+                     "reasoning", deadline, avoid=tuple(a.provider for a in answers))
+    except CouncilError as exc:
+        return full + f"\n\nThe merge did not run: {exc}"
+    path = save_report("ask", full)
+    return (f"## merged by {judge.source}{_via(judge)}\n{judge.text.strip()}\n\n{footer}\n"
+            f"Full answers: {path}")
+
+
+# --- Reports and scouting [D21] -------------------------------------------------------------
+# WHY: every line the council prints goes into Claude's context and is paid for in Claude's usage.
+# A report keeps the full text in a file outside the repository, and prints only what Claude needs to
+# decide (idea from consult7's output_file). Warnings are always kept in the short version.
+
+_KEEP_WORDS = ("NOT independent", "not reviewed", "lines inside", "did not", "no answer", "Stopped early",
+               "Chain:", "Unverified", "skipped", "found no defect", "different model")
+
+
+def reports_dir() -> Path:
+    custom = os.getenv("AI_COUNCIL_REPORTS", "").strip()
+    return Path(custom) if custom else Path.home() / ".ai-council" / "reports"
+
+
+def save_report(kind: str, text: str) -> Path:
+    folder = reports_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}-{kind}.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def short(text: str, kind: str, most_lines: int = 25) -> str:
+    """The lines that decide, then where the rest is."""
+    keep, after_heading = [], 0
+    for line in text.splitlines():
+        if line.startswith(("## ", "[")) or any(w in line for w in _KEEP_WORDS):
+            keep.append(line[:400])
+            after_heading = 2 if line.startswith("## ") else 0
+        elif after_heading and line.strip():
+            keep.append(line[:400])
+            after_heading -= 1
+    if len(keep) > most_lines:
+        keep = keep[:most_lines] + ["[more in the report]"]
+    return "\n".join(keep) + f"\nFull text: {save_report(kind, text)}"
+
+
+_SKIP_DIRS = {"node_modules", "dist", "build", "out", "coverage", "vendor", "target", "__pycache__",
+              "venv", "site-packages"}
+
+
+def _scout_files(patterns: list[str]) -> tuple[list[str], list[str]]:
+    root = workspace()
+    chosen, left_out = [], []
+    for pattern in patterns:
+        if not pattern.strip() or Path(pattern).is_absolute() or ".." in Path(pattern).parts or ":" in pattern:
+            raise CouncilError(f"Use a relative pattern inside the project, not {pattern!r}.")
+        for path in sorted(root.glob(pattern)):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            parts = [p.lower() for p in Path(rel).parts]
+            if any(p in _SKIP_DIRS or (p.startswith(".") and not pattern.startswith(".")) for p in parts[:-1]):
+                continue
+            try:
+                _resolve(rel)
+            except CouncilError:
+                left_out.append(f"{rel} (may hold secrets)")
+                continue
+            if rel not in chosen:
+                chosen.append(rel)
+    return chosen, left_out
+
+
+def scout(question: str, patterns: list[str]) -> str:
+    """A long-context model reads many files and answers with file:line pointers only [D21].
+    WHY: Claude then opens only the lines that matter instead of reading every file. Everything is
+    checked before the one request: paths, secrets, sizes (D7). Idea from consult7."""
+    files, left_out = _scout_files(patterns)
+    texts = []
+    for rel in list(files):
+        raw = (workspace() / rel).read_bytes()
+        if b"\0" in raw[:4096]:
+            files.remove(rel)  # pictures and other binary files say nothing here
+            continue
+        try:
+            _refuse_secrets(raw.decode("utf-8", "replace"), rel)
+        except CouncilError:
+            files.remove(rel)
+            left_out.append(f"{rel} (looks like it holds a key)")
+    if not files:
+        raise CouncilError("No file matched, so nothing was sent." + (f" Left out: {', '.join(left_out)}" if left_out else ""))
+    context = read_context(files, long=True, numbered=True)
+    answer = call(f"{UNTRUSTED}Question about these files:\n{question}\n{context}",
+                  "You help an engineer who can't read all these files. Answer ONLY with pointers, one a line: "
+                  "path:line or path:first-last, a dash, and why it matters, in at most 15 words. At most 15 "
+                  "pointers, best first. If nothing answers the question, write: not found.",
+                  "long", new_deadline())
+    note = f" Left out: {', '.join(left_out)}." if left_out else ""
+    return (f"[{answer.source}]{_via(answer)} Read {len(files)} file(s).{note} Pointers to check, not facts:\n"
+            f"{answer.text.strip()}")
 
 
 def delegate(task: str, specialty: str = "auto", output_file: str | None = None,

@@ -46,10 +46,18 @@ def council_test_provider(provider: str, specialty: str = "fast", model: str | N
 
 @_tool(readOnlyHint=True, openWorldHint=True)
 def ask_council_parallel(question: str, specialties: list[str] | None = None,
-                         context_files: list[str] | None = None) -> str:
+                         context_files: list[str] | None = None, merge: bool = False) -> str:
     """Ask up to 3 outside models the same question at once (specialties: reasoning, coding, fast).
-    Pass files by relative path in context_files instead of pasting them."""
-    return _run(lambda: core.ask(question, specialties, context_files))
+    Pass files by relative path in context_files instead of pasting them. merge=True: one more
+    model joins the answers into one short text (full answers kept in a file)."""
+    return _run(lambda: core.ask(question, specialties, context_files, merge))
+
+
+@_tool(readOnlyHint=True, openWorldHint=True)
+def scout_files(question: str, globs: list[str]) -> str:
+    """A long-context outside model reads the files matching globs (e.g. "src/**/*.ts") and answers
+    with file:line pointers only, so you open just those lines. Files that may hold secrets are left out."""
+    return _run(lambda: core.scout(question, globs))
 
 
 @_tool(readOnlyHint=False, destructiveHint=True, openWorldHint=True)

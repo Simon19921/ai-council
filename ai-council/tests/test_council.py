@@ -503,6 +503,51 @@ class CouncilTest(unittest.TestCase):
         self.refuses("the limit is 40000", core.delegate, "Where?", "reasoning",
                      context_files=[f"big{i}.py" for i in range(3)])
 
+    def test_v10_merge_gives_one_short_text_and_keeps_the_rest(self):
+        os.environ["AI_COUNCIL_REPORTS"] = str(self.root.parent / f"{self.root.name}-reports")
+        self.server.answer = lambda p, b, n: ok("Agreed: yes" if "Merge them" in b["messages"][1]["content"]
+                                                 else f"Answer from {p}. Long reasoning.", b["model"])
+        text = core.ask("Which cache?", ["reasoning", "coding"], merge=True)
+        self.assertTrue(text.startswith("## merged by"))
+        self.assertIn("Agreed: yes", text)
+        self.assertNotIn("Long reasoning", text)
+        report = Path(text.rsplit("Full answers: ", 1)[1].strip())
+        self.assertIn("Long reasoning", report.read_text())
+        self.assertNotIn(self.root, report.parents)  # never inside the project
+        judge = self.sent_to()[-1]
+        self.assertNotIn(judge, self.sent_to()[:-1])  # the merge comes from another service
+
+    def test_v10_report_keeps_warnings_and_moves_the_rest_out(self):
+        os.environ["AI_COUNCIL_REPORTS"] = str(self.root.parent / f"{self.root.name}-reports")
+        long_text = "[groq/x] 3 lines saved in a.py. The file has ``` or ~~~ lines inside: check.\n" + \
+                    "\n".join(f"detail {i}" for i in range(200)) + "\nNOT independent: the same model wrote and reviewed it."
+        text = core.short(long_text, "build")
+        self.assertIn("lines inside", text)
+        self.assertIn("NOT independent", text)
+        self.assertNotIn("detail 150", text)
+        self.assertIn("detail 150", Path(text.rsplit("Full text: ", 1)[1]).read_text())
+
+    def test_v10_scout_points_to_lines_and_leaves_secrets_out(self):
+        (self.root / "src").mkdir()
+        (self.root / "src/a.py").write_text("x = 1\ny = 2\n")
+        (self.root / "src/secrets.json").write_text("{}")
+        (self.root / "src/key.py").write_text("KEY = 'AKIA" + "A" * 16 + "'")
+        (self.root / "node_modules/lib").mkdir(parents=True)
+        (self.root / "node_modules/lib/b.py").write_text("z = 3")
+        self.server.answer = lambda p, b, n: ok("src/a.py:2 - y is set here")
+        text = core.scout("Where is y set?", ["**/*.py", "src/*.json"])
+        self.assertEqual(self.sent_to(), ["gemini"])
+        sent = self.server.seen[0][1]["messages"][1]["content"]
+        self.assertIn("2: y = 2", sent)  # numbered lines, so the answer can point to them
+        self.assertNotIn("z = 3", sent)
+        self.assertNotIn("AKIA", sent)
+        self.assertIn("secrets.json (may hold secrets)", text)
+        self.assertIn("key.py (looks like it holds a key)", text)
+        self.assertIn("Read 1 file(s)", text)
+        self.refuses("relative pattern", core.scout, "x", ["../**/*.py"])
+        self.refuses("No file matched", core.scout, "x", ["*.none"])
+        self.assertEqual(len(self.server.seen), 1)
+
     def test_v10_a_broken_ledger_never_stops_a_request(self):
         Path(os.environ["AI_COUNCIL_STATE"]).write_text("not json")
         self.assertIn("fine", core.delegate("x"))
@@ -572,15 +617,24 @@ class CommandTest(unittest.TestCase):
         settings = json.loads((merge / "settings.json").read_text())
         mcp = json.loads((merge / "mcp.json").read_text())
         self.assertIn("ai-council", mcp["mcpServers"])
-        tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build"}
+        tools = {"council_status", "council_test_provider", "ask_council_parallel", "delegate_task", "peer_review_build",
+                 "scout_files"}
         rules = [r for group in settings["permissions"].values() for r in group]
         self.assertEqual({r.split("__")[-1] for r in rules if r.startswith("mcp__ai-council__")}, tools)
-        for command in ("test", "ask", "task", "build"):
+        for command in ("test", "ask", "task", "build", "scout"):
             for python in ("python", "python3"):
                 self.assertIn(f"Bash({python} ai-council/council.py {command} *)", settings["permissions"]["ask"])
         mcp_text = (HERE / "council_mcp.py").read_text()
         for tool in tools:
             self.assertIn(f"def {tool}(", mcp_text)
+
+    def test_v10_root_settings_match_the_merge_files(self):
+        for name, own in (("settings.json", HERE.parent / ".claude/settings.json"), ("mcp.json", HERE.parent / ".mcp.json")):
+            if not own.exists():
+                self.skipTest("the package is not installed in its own repository here")
+            mine, merge = json.loads(own.read_text()), json.loads((HERE / "merge" / name).read_text())
+            mine.pop("_why", None), merge.pop("_why", None)
+            self.assertEqual(mine, merge, name)
 
     def test_missing_library_is_explained(self):
         with tempfile.TemporaryDirectory() as home:

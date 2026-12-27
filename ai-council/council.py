@@ -85,11 +85,17 @@ def main() -> int:
     files.add_argument("--context", nargs="+", metavar="FILE", help="files to send along")
     files.add_argument("--no-train", action="store_true",
                        help="leave out services whose free plan may keep or train on what is sent (for private code)")
+    files.add_argument("--report", action="store_true",
+                       help="keep the full answer in a file and print only the lines that decide (saves Claude's tokens)")
     # WHY [D17]: a council kept in its own repository works on another project's files this way.
     files.add_argument("--workspace", metavar="FOLDER",
                        help="the project whose files are sent and written (default: the one holding ai-council)")
     ask = commands.add_parser("ask", parents=[files], help="ask up to 3 models the same question")
-    ask.add_argument("--specialties", nargs="+", metavar="NAME", help="reasoning, coding, fast")
+    ask.add_argument("--specialties", nargs="+", metavar="NAME", help="reasoning, coding, fast, long")
+    ask.add_argument("--merge", action="store_true", help="one more model merges the answers into one short text")
+    scout = commands.add_parser("scout", parents=[files], help="a long-context model reads many files and "
+                                "points to the lines that answer the question")
+    scout.add_argument("--glob", nargs="+", required=True, metavar="PATTERN", help="files to read, e.g. 'src/**/*.ts'")
     task = commands.add_parser("task", parents=[files], help="give one model a task")
     task.add_argument("--specialty", default="auto", help="auto (default), reasoning, coding, fast or long")
     task.add_argument("--out", metavar="FILE", help="save the answer as a draft")
@@ -118,14 +124,20 @@ def main() -> int:
             print(core.models(args.provider))
         elif args.command == "test":
             print(core.test_provider(args.provider, args.specialty, args.model))
-        elif args.command == "ask":
-            print(core.ask(_text(args.text), args.specialties, args.context))
-        elif args.command == "task":
-            print(core.delegate(_text(args.text), args.specialty, args.out, args.context, args.provider,
-                                args.model, args.allow_overwrite))
         else:
-            print(core.build(_text(args.text), args.out, args.context, args.rounds, args.provider,
-                             args.allow_overwrite))
+            if args.command == "ask":
+                result = core.ask(_text(args.text), args.specialties, args.context, args.merge)
+            elif args.command == "scout":
+                if args.context:
+                    raise core.CouncilError("scout takes --glob, not --context.")
+                result = core.scout(_text(args.text), args.glob)
+            elif args.command == "task":
+                result = core.delegate(_text(args.text), args.specialty, args.out, args.context, args.provider,
+                                       args.model, args.allow_overwrite)
+            else:
+                result = core.build(_text(args.text), args.out, args.context, args.rounds, args.provider,
+                                    args.allow_overwrite)
+            print(core.short(result, args.command) if args.report else result)
     except (core.CouncilError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 1
