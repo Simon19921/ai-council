@@ -85,34 +85,7 @@ Done so far:
 2. Done 2026-12-27: the test workflow is on (D24), and the shared reviewers read each pull request (D29).
 
 ### v10: what the owner does
-- **Add one rule on `main`** (the first review has run, so it can be done now). WHY: without it, auto-merge would not wait for the review and the tests, so it is not used until then (D29).
-  Auto-merge itself is already allowed in the repository's settings.
-
-1. Open [a new rule for this repository](https://github.com/Simon19921/ai-council/settings/rules/new?target=branch).
-2. In **Ruleset Name**, enter:
-   ```
-   main
-   ```
-3. Set **Enforcement status** to **Active**.
-4. Under **Target branches**, tap **Add target**, then **Include default branch**.
-5. Under **Rules**, tick **Require status checks to pass**, then tap **Add checks**. Add these five, one at a time. If GitHub shows where a check comes from, choose **GitHub Actions**.
-   ```
-   Claude approval
-   ```
-   ```
-   offline-tests (ubuntu-latest, 3.11)
-   ```
-   ```
-   offline-tests (ubuntu-latest, 3.13)
-   ```
-   ```
-   offline-tests (windows-latest, 3.11)
-   ```
-   ```
-   offline-tests (windows-latest, 3.13)
-   ```
-6. Leave the other choices as they are, and tap **Create** at the bottom.
-
-Also good to know:
+- Nothing is required. The rule on `main` was added on 2026-12-27: it requires **Claude approval** and the four `offline-tests` checks, so auto-merge can be used (D29).
+- The reviewers' Claude token (`CLAUDE_CODE_OAUTH_TOKEN`) lasts one year from the day it was made, so until 2027-12-27 at the latest. Then reviews stop answering and nothing merges until a new one, made with `claude setup-token`, is saved on [the secrets page](https://github.com/Simon19921/ai-council/settings/secrets/actions).
 - The optional keys are in START-HERE.md section 2b.
 - 2026-12-27, first live tests in the cloud: Groq, Gemini, NVIDIA and Cloudflare answer. SambaNova wants a payment method (now in no chain, D18); don't add one. NVIDIA's two old model names were replaced.
